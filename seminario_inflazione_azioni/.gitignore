@@ -1,9 +1,11 @@
-# Documenti compilati (si rigenerano dagli Rmd)
+# Documenti compilati: si rigenerano dall'Rmd. La dispensa per gli studenti
+# (lezione.html) è versionata, così si scarica direttamente da GitHub.
 *.html
+!lezione.html
 *_files/
 *_cache/
 
-# Figure e tabelle prodotte da R/02_analisi.R
+# Figure, tabelle e risultati prodotti da R/02_analisi.R
 output/
 Rplots.pdf
 
@@ -11,3 +13,7 @@ Rplots.pdf
 # pubblico e alcune serie (es. il sondaggio dell'Università del Michigan)
 # sono protette da copyright
 data/
+
+# Dipendenze del generatore delle slide (si installano con npm install)
+slides/node_modules/
+slides/package-lock.json

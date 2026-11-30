@@ -1,0 +1,11 @@
+{
+  "name": "slides-inflazione-azioni",
+  "private": true,
+  "description": "Genera slides.pptx dai risultati di R/02_analisi.R",
+  "scripts": {
+    "build": "node crea_slides.js"
+  },
+  "dependencies": {
+    "pptxgenjs": "3.12.0"
+  }
+}

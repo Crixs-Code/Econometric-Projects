@@ -7,13 +7,18 @@
 #   3. la regressione di Fama e Schwert (1977) con errori standard HAC;
 #   4. l'instabilità della relazione (sottocampioni, finestra mobile, test);
 #   5. l'ipotesi "proxy" di Fama (1981): il ruolo dell'attività reale;
-#   6. l'eterogeneità settoriale e la verifica fuori campione sul 2021-22.
+#   6. l'eterogeneità settoriale e la verifica fuori campione sul 2021-22;
+#   7. approfondimenti: errore di misura (Monte Carlo), ritardo di pubblicazione
+#      del CPI, sensibilità degli errori HAC, test di Andrews, scomposizione
+#      della variabile omessa, orizzonti lunghi, area euro.
 #
 # Uso (dalla cartella seminario_inflazione_azioni/):
 #   Rscript R/02_analisi.R          -> tabelle e figure in output/
 #
-# I blocchi "## ---- nome ----" sono letti da lezione.Rmd e slides.Rmd con
-# knitr::read_chunk(): il codice esiste in un solo posto.
+# I blocchi "## ---- nome ----" sono letti da lezione.Rmd con
+# knitr::read_chunk(); le slide (slides/crea_slides.js) leggono i numeri da
+# output/risultati.json, scritto dall'ultimo blocco. Il codice e i numeri
+# esistono quindi in un solo posto.
 # =============================================================================
 
 ## ---- setup ----
@@ -194,6 +199,28 @@ tab_misure |>
   mutate(across(c(`Errore medio`, RMSE, `Pendenza MZ`), f3),
          `p (a=0, b=1)` = fp(`p (a=0, b=1)`))
 
+## ---- errore-misura-mc ----
+# Esperimento Monte Carlo: che cosa succede alle stime di Fama e Schwert se
+# l'inflazione attesa è misurata con errore? Valori veri: beta = 1, gamma = -2.
+simula_em <- function(sd_v, beta = 1, gamma = -2, T = 600, rep = 500, seme = 1) {
+  set.seed(seme)
+  stime <- replicate(rep, {
+    ei <- 0.3 + as.numeric(arima.sim(list(ar = 0.95), n = T, sd = 0.2 * sqrt(1 - 0.95^2)))
+    ui <- rnorm(T, sd = 0.25)                     # sorprese inflazionistiche
+    R  <- 1 + beta * ei + gamma * ui + rnorm(T, sd = 4.4)
+    ei_m <- ei + rnorm(T, sd = sd_v)              # inflazione attesa misurata con errore
+    ui_m <- (ei + ui) - ei_m                      # inattesa "misurata": l'errore passa qui
+    coef(lm(R ~ ei_m + ui_m))[2:3]
+  })
+  data.frame(`Errore di misura (dev. std.)` = sd_v,
+             `beta vero` = beta, `beta stimato` = mean(stime[1, ]),
+             `gamma vero` = gamma, `gamma stimato` = mean(stime[2, ]),
+             check.names = FALSE)
+}
+tab_mc <- bind_rows(lapply(c(0, 0.05, 0.10, 0.20), simula_em))
+salva_tab(tab_mc, "tab_mc_errore_misura")
+tab_mc |> mutate(across(everything(), f2))
+
 ## ---- fig-misure ----
 # Somme su 12 mesi: inflazione realizzata e attesa sullo stesso orizzonte
 dodici <- function(x) as.numeric(stats::filter(x, rep(1, 12), sides = 1))
@@ -261,6 +288,81 @@ tab_fs_testo <- tab_fs |>
             R2 = f2(R2), N)
 tab_fs_testo
 
+## ---- t-statistiche ----
+# Due domande diverse: il coefficiente è diverso da 1 (niente copertura)?
+# È diverso da 0 (c'è una relazione)? Con N grande i valori critici sono +-1,96.
+tab_t <- tab_fs |>
+  transmute(Specificazione, Campione,
+            t_beta_0 = beta / se_beta, t_beta_1 = (beta - 1) / se_beta,
+            t_gamma_0 = gamma / se_gamma, t_gamma_1 = (gamma - 1) / se_gamma)
+tab_t |>
+  transmute(Specificazione, Campione,
+            `t (beta = 0)` = f2(t_beta_0), `t (beta = 1)` = f2(t_beta_1),
+            `t (gamma = 0)` = f2(t_gamma_0), `t (gamma = 1)` = f2(t_gamma_1))
+
+## ---- hac-lag ----
+# Quanto cambiano gli errori standard con la matrice di covarianza scelta?
+# Modello con il T-bill, 1953-2026.
+m_tb <- fs[[1]]$modello
+T_oss <- nobs(m_tb)
+regole_lag <- c(`0,75 T^(1/3) (Stock e Watson)` = floor(0.75 * T_oss^(1/3)),
+                `4 (T/100)^(2/9) (Newey e West, 1994)` = floor(4 * (T_oss / 100)^(2 / 9)))
+matrici <- list(
+  `OLS classico`                  = vcov(m_tb),
+  `Robusta all'eteroschedasticità (HC1)` = vcovHC(m_tb, type = "HC1"),
+  `Newey-West, 6 ritardi`         = vcov_hac(m_tb, lag = 6),
+  `Newey-West, 12 ritardi (lezione)` = vcov_hac(m_tb, lag = 12),
+  `Newey-West, 24 ritardi`        = vcov_hac(m_tb, lag = 24)
+)
+tab_hac <- bind_rows(lapply(names(matrici), function(k) {
+  V <- matrici[[k]]
+  w <- linearHypothesis(m_tb, c("attesa = 1", "inattesa = 1"), vcov. = V)
+  data.frame(Covarianza = k,
+             se_beta = sqrt(V["attesa", "attesa"]),
+             se_gamma = sqrt(V["inattesa", "inattesa"]),
+             p_copertura = w[2, "Pr(>F)"])
+}))
+salva_tab(tab_hac, "tab_hac_lag")
+regole_lag
+tab_hac |>
+  transmute(Covarianza,
+            `e.s. beta` = f2(se_beta), `e.s. gamma` = f2(se_gamma),
+            `p: beta = gamma = 1` = fp(p_copertura))
+
+## ---- ritardo-pubblicazione ----
+# Il CPI del mese t-1 viene pubblicato verso metà del mese t: a fine t-1 non è
+# ancora noto. Previsione "diretta" a h passi: per il mese t si usano solo i
+# dati fino a t-h, sia per stimare i coefficienti sia per prevedere.
+prev_ar_h <- function(y, p = 3, h = 2, min_oss = 60) {
+  n <- length(y)
+  out <- rep(NA_real_, n)
+  for (t in (min_oss + p + h):n) {
+    disp <- y[1:(t - h)]                         # dati pubblicati a fine t-1
+    X <- embed(disp, p + h)                      # y_s, y_{s-1}, ..., y_{s-p-h+1}
+    b <- qr.solve(cbind(1, X[, (h + 1):(h + p), drop = FALSE]), X[, 1])
+    out[t] <- sum(b * c(1, disp[length(disp):(length(disp) - p + 1)]))
+  }
+  out
+}
+d_ritardo <- d |>
+  mutate(e_ar2 = prev_ar_h(pi)) |>
+  filter(date >= as.Date("1953-01-01"), !is.na(R), !is.na(e_ar2))
+rmse <- function(err) sqrt(mean(err^2))
+tab_ritardo <- bind_rows(
+  cbind(stima_fs(campione, "e_ar", "AR(3), dati fino a t-1")$riga,
+        RMSE = rmse(campione$pi - campione$e_ar)),
+  cbind(stima_fs(d_ritardo, "e_ar2", "AR(3), dati fino a t-2")$riga,
+        RMSE = rmse(d_ritardo$pi - d_ritardo$e_ar2))
+)
+salva_tab(tab_ritardo, "tab_ritardo_pubblicazione")
+tab_ritardo |>
+  transmute(Previsione = Specificazione,
+            `beta (attesa)`    = paste0(f2(beta),  " (", f2(se_beta),  ")"),
+            `gamma (inattesa)` = paste0(f2(gamma), " (", f2(se_gamma), ")"),
+            `p: beta = gamma = 1` = fp(p_copertura),
+            RMSE = f3(RMSE))
+
+
 ## ---- fig-coefficienti ----
 etichette_spec <- paste0(tab_fs$Specificazione, " (", tab_fs$Campione, ")")
 p_coef <- bind_rows(
@@ -315,6 +417,39 @@ data.frame(
   p = fp(ct_rottura[c("inattesa", "inattesa:dopo2000"), 4]),
   row.names = NULL, check.names = FALSE)
 
+## ---- andrews ----
+# Test sup-F di Andrews (1993): la data di rottura non è fissata prima. Per ogni
+# data candidata nel 70% centrale del campione si calcola un test F di stabilità
+# di tutti i coefficienti (con covarianza HAC) e si prende il massimo.
+suppressPackageStartupMessages(library(strucchange))
+f_andrews <- Fstats(R ~ attesa + inattesa, data = campione, from = 0.15,
+                    vcov. = function(x, ...) NeweyWest(x, lag = LAG_HAC, prewhite = FALSE))
+test_andrews <- sctest(f_andrews, type = "supF")
+data_rottura <- campione$date[f_andrews$breakpoint]
+critico_andrews <- unique(as.numeric(boundary(f_andrews, alpha = 0.05)))[1]
+# strucchange indicizza le statistiche con la frazione di campione (t / N)
+indice_F <- round(as.numeric(time(f_andrews$Fstats)) * f_andrews$nobs)
+traiettoria_F <- data.frame(date = campione$date[indice_F], F = as.numeric(f_andrews$Fstats))
+c(sup_F = unname(test_andrews$statistic), p = test_andrews$p.value,
+  critico_5 = critico_andrews)
+data_rottura
+
+## ---- fig-andrews ----
+p_andrews <- ggplot(traiettoria_F, aes(date, F)) +
+  geom_hline(yintercept = critico_andrews, colour = COL[["arancio"]], linetype = "dashed") +
+  geom_line(colour = COL[["blu"]], linewidth = 0.7) +
+  annotate("text", x = min(traiettoria_F$date), y = critico_andrews,
+           label = "valore critico al 5%", hjust = 0, vjust = -0.5,
+           colour = COL[["secondario"]], size = 3.4) +
+  labs(title = "Test di Andrews: la statistica F per ogni possibile data di rottura",
+       subtitle = sprintf("Massimo %s a %s (p %s)", f1(test_andrews$statistic),
+                          mese(data_rottura), ifelse(test_andrews$p.value < 0.001, "< 0,001",
+                                                     paste("=", f3(test_andrews$p.value)))),
+       x = "Data candidata di rottura", y = "Statistica F",
+       caption = "Stabilità di intercetta, beta e gamma; covarianza di Newey-West; 15% di campione escluso a ciascun estremo.")
+salva_fig(p_andrews, "fig_andrews")
+p_andrews
+
 ## ---- fig-rolling ----
 # Coefficiente gamma stimato su finestre mobili di 10 anni (120 mesi)
 FINESTRA <- 120
@@ -364,6 +499,49 @@ tab_proxy <- bind_rows(riga_proxy(m_base, "Senza attività reale"),
 salva_tab(tab_proxy, "tab4_proxy")
 tab_proxy
 
+## ---- proxy-scomposizione ----
+# Formula della variabile omessa: b_corto = b_lungo + delta * theta, dove delta
+# è il coefficiente della crescita futura nel modello lungo e theta il
+# coefficiente della regressione ausiliaria della crescita su (attesa, inattesa).
+# Con gli stessi dati l'identità vale esattamente.
+m_aux <- lm(g12 ~ attesa + inattesa, data = proxy)
+delta <- unname(coef(m_proxy)["g12"])
+tab_ovb <- data.frame(
+  Coefficiente = c("beta (attesa)", "gamma (inattesa)"),
+  `Modello corto` = coef(m_base)[c("attesa", "inattesa")],
+  `Modello lungo` = coef(m_proxy)[c("attesa", "inattesa")],
+  theta = coef(m_aux)[c("attesa", "inattesa")],
+  `delta x theta` = delta * coef(m_aux)[c("attesa", "inattesa")],
+  row.names = NULL, check.names = FALSE)
+salva_tab(tab_ovb, "tab_ovb")
+c(delta = delta)
+tab_ovb |> mutate(across(-Coefficiente, f2))
+
+## ---- orizzonte ----
+# Orizzonti lunghi (Boudoukh e Richardson, 1993): rendimento nominale
+# logaritmico cumulato su h mesi regredito sull'inflazione cumulata sugli stessi
+# h mesi. Pendenza 1 = protezione completa. Le finestre si sovrappongono, quindi
+# gli errori standard HAC usano almeno h ritardi.
+orizzonti <- c(1, 12, 36, 60)
+cumula <- function(x, h) as.numeric(stats::filter(x, rep(1, h), sides = 1))
+tab_orizzonte <- bind_rows(lapply(orizzonti, function(h) {
+  z <- campione |>
+    transmute(r_h = cumula(100 * log(1 + R / 100), h), pi_h = cumula(pi, h)) |>
+    filter(!is.na(r_h))
+  m <- lm(r_h ~ pi_h, data = z)
+  se <- sqrt(vcov_hac(m, lag = max(LAG_HAC, ceiling(1.5 * h)))["pi_h", "pi_h"])
+  data.frame(`Orizzonte (mesi)` = h, Pendenza = unname(coef(m)["pi_h"]), se = se,
+             `t (pendenza = 1)` = (unname(coef(m)["pi_h"]) - 1) / se,
+             `Periodi indipendenti` = floor(nrow(z) / h), N = nrow(z),
+             check.names = FALSE)
+}))
+salva_tab(tab_orizzonte, "tab_orizzonte")
+tab_orizzonte |>
+  transmute(`Orizzonte (mesi)`,
+            Pendenza = paste0(f2(Pendenza), " (", f2(se), ")"),
+            `t (pendenza = 1)` = f2(`t (pendenza = 1)`),
+            `Periodi indipendenti`)
+
 ## ---- industrie ----
 # gamma per settore stimato fino al 2020, poi confronto con il 2021-22
 settori <- setdiff(names(ind12), "date")
@@ -393,6 +571,11 @@ cor_ind <- c(pearson  = cor(tab_ind$gamma, tab_ind$reale_2021_22),
              spearman = cor(tab_ind$gamma, tab_ind$reale_2021_22, method = "spearman"),
              spearman_senza_energia = with(filter(tab_ind, codice != "Enrgy"),
                                            cor(gamma, reale_2021_22, method = "spearman")))
+# p-value dei test di correlazione nulla (12 o 11 osservazioni)
+p_cor <- c(pearson  = cor.test(tab_ind$gamma, tab_ind$reale_2021_22)$p.value,
+           spearman = cor.test(tab_ind$gamma, tab_ind$reale_2021_22, method = "spearman")$p.value,
+           spearman_senza_energia = with(filter(tab_ind, codice != "Enrgy"),
+                                         cor.test(gamma, reale_2021_22, method = "spearman")$p.value))
 salva_tab(tab_ind, "tab5_industrie")
 
 ## ---- fig-industrie ----
@@ -409,6 +592,74 @@ p_ind <- ggplot(tab_ind, aes(gamma, reale_2021_22)) +
        caption = "Portafogli settoriali di Ken French, ponderati per capitalizzazione.")
 salva_fig(p_ind, "fig5_industrie")
 p_ind
+
+## ---- area-euro ----
+# Area euro (esercizio 5): rendimento azionario europeo convertito in euro e
+# HICP, su orizzonti di 12 mesi sovrapposti, dal 2000.
+regressione_area_euro <- function(mensile) {
+  eu <- mensile |>
+    arrange(date) |>
+    mutate(r_eur = 100 * log((1 + (mkt_rf_eu + rf) / 100) * lag(usd_per_eur) / usd_per_eur),
+           r_usa = 100 * log(1 + (mkt_rf + rf) / 100),
+           pi_ea = 100 * log(hicp_ea / lag(hicp_ea)),
+           pi_us = 100 * log(cpi / lag(cpi))) |>
+    mutate(across(c(r_eur, r_usa, pi_ea, pi_us),
+                  ~ as.numeric(stats::filter(.x, rep(1, 12), sides = 1)),
+                  .names = "{.col}_12")) |>
+    filter(date >= as.Date("2000-12-01"), !is.na(r_eur_12), !is.na(pi_ea_12))
+  m_eu <- lm(I(r_eur_12 - pi_ea_12) ~ pi_ea_12, data = eu)   # rendimento reale su inflazione
+  m_us <- lm(I(r_usa_12 - pi_us_12) ~ pi_us_12, data = eu)
+  list(dati = eu,
+       eu = coeftest(m_eu, vcov. = vcov_hac(m_eu, lag = 18)),
+       us = coeftest(m_us, vcov. = vcov_hac(m_us, lag = 18)))
+}
+euro <- regressione_area_euro(mensile)
+
+## ---- esporta-slide ----
+# Tutti i numeri e le serie che servono alle slide (slides/crea_slides.js)
+if (SALVA_OUTPUT && requireNamespace("jsonlite", quietly = TRUE)) {
+  df_lista <- function(x) lapply(seq_len(nrow(x)), function(i) as.list(x[i, , drop = FALSE]))
+  r_scatter <- lm(R_reale ~ infl, data = annuale)
+  serie_wide <- campione |>
+    transmute(date = format(date, "%Y-%m"), realizzata = dodici(pi), tb = dodici(e_tb),
+              ar = dodici(e_ar), mich = dodici(e_mich))
+  fs7 <- campione |> filter(date <= as.Date("1971-12-01"))
+  risultati <- list(
+    meta = list(inizio = format(min(campione$date), "%Y-%m"), fine = format(max(campione$date), "%Y-%m"),
+                N = nrow(campione), scaricato = sub("Scaricato il: ", "", readLines("data/LEGGIMI_dati.txt")[1]),
+                mesi_imputati = format(mesi_imputati, "%Y-%m"), lag_hac = LAG_HAC),
+    annuale = df_lista(annuale |> transmute(anno, infl, R_reale, evidenza)),
+    cor_annua = cor_annua, retta_annua = unname(coef(r_scatter)),
+    reale_2022 = annuale$R_reale[annuale$anno == 2022],
+    serie_misure = df_lista(serie_wide),
+    tab_misure = df_lista(tab_misure),
+    tab_mc = df_lista(tab_mc),
+    tab_fs = df_lista(tab_fs |> select(-p_beta, -p_gamma)),
+    fs_1953_1971 = df_lista(bind_rows(stima_fs(fs7, "e_tb", "T-bill")$riga,
+                                      stima_fs(fs7, "e_ar", "AR(3)")$riga)),
+    regole_lag = as.list(regole_lag), tab_hac = df_lista(tab_hac),
+    tab_ritardo = df_lista(tab_ritardo |> select(Specificazione, beta, se_beta, gamma, se_gamma, p_copertura, RMSE)),
+    tab_sotto = df_lista(tab_sotto |> select(Campione, beta, se_beta, gamma, se_gamma, p_gamma, N)),
+    rottura_2000 = list(gamma_prima = ct_rottura["inattesa", 1], se_prima = ct_rottura["inattesa", 2],
+                        delta = ct_rottura["inattesa:dopo2000", 1], se_delta = ct_rottura["inattesa:dopo2000", 2],
+                        p_delta = ct_rottura["inattesa:dopo2000", 4]),
+    andrews = list(supF = unname(test_andrews$statistic), p = test_andrews$p.value,
+                   critico = critico_andrews, data = format(data_rottura, "%Y-%m"),
+                   traiettoria = df_lista(traiettoria_F |> mutate(date = format(date, "%Y-%m")))),
+    rolling = df_lista(rolling |> transmute(date = format(date, "%Y-%m"), gamma,
+                                            basso = gamma - 1.96 * se, alto = gamma + 1.96 * se)),
+    proxy = list(delta = delta, se_delta = sqrt(vcov_hac(m_proxy)["g12", "g12"]),
+                 R2_base = summary(m_base)$r.squared, R2_proxy = summary(m_proxy)$r.squared,
+                 ovb = df_lista(tab_ovb)),
+    tab_orizzonte = df_lista(tab_orizzonte),
+    tab_ind = df_lista(tab_ind), cor_ind = as.list(cor_ind), p_cor = as.list(p_cor),
+    infl_cum = infl_cum, mercato_2021_22 = mercato_2021_22,
+    area_euro = list(pendenza = euro$eu[2, 1], se = euro$eu[2, 2], p = euro$eu[2, 4],
+                     pendenza_us = euro$us[2, 1], se_us = euro$us[2, 2], p_us = euro$us[2, 4],
+                     inizio = format(min(euro$dati$date), "%Y-%m"), fine = format(max(euro$dati$date), "%Y-%m"))
+  )
+  jsonlite::write_json(risultati, "output/risultati.json", auto_unbox = TRUE, digits = 8, pretty = TRUE, na = "null")
+}
 
 ## ---- fine ----
 if (SALVA_OUTPUT) message("Figure e tabelle salvate in output/")

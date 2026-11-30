@@ -86,24 +86,15 @@ titolo("Esercizio 5. Area euro, orizzonte di 12 mesi")
 # Il rendimento europeo di Ken French è in dollari: lo si converte in euro con
 # il cambio dollari per euro (media mensile, un'approssimazione del cambio di
 # fine mese). L'HICP non è destagionalizzato: le variazioni su 12 mesi
-# eliminano la stagionalità.
-eu <- mensile |>
-  arrange(date) |>
-  mutate(r_eur = 100 * log((1 + (mkt_rf_eu + rf) / 100) * lag(usd_per_eur) / usd_per_eur),
-         r_usa = 100 * log(1 + (mkt_rf + rf) / 100),
-         pi_ea = 100 * log(hicp_ea / lag(hicp_ea)),
-         pi_us = 100 * log(cpi / lag(cpi))) |>
-  mutate(across(c(r_eur, r_usa, pi_ea, pi_us),
-                ~ as.numeric(stats::filter(.x, rep(1, 12), sides = 1)),
-                .names = "{.col}_12")) |>
-  filter(date >= as.Date("2000-12-01"), !is.na(r_eur_12), !is.na(pi_ea_12))
-cat("Periodo:", mese(min(eu$date)), "-", mese(max(eu$date)), " (", nrow(eu), "mesi, sovrapposti)\n")
-m_eu <- lm(I(r_eur_12 - pi_ea_12) ~ pi_ea_12, data = eu)    # rendimento reale su inflazione
-m_us <- lm(I(r_usa_12 - pi_us_12) ~ pi_us_12, data = eu)
+# eliminano la stagionalità. Il codice è la funzione regressione_area_euro()
+# in R/02_analisi.R (blocco "area-euro").
+euro <- regressione_area_euro(mensile)
+cat("Periodo:", mese(min(euro$dati$date)), "-", mese(max(euro$dati$date)),
+    " (", nrow(euro$dati), "mesi, sovrapposti)\n")
 cat("\nArea euro: rendimento reale a 12 mesi su inflazione a 12 mesi\n")
-print(coeftest(m_eu, vcov. = vcov_hac(m_eu, lag = 18)))
+print(euro$eu)
 cat("\nUSA, stesso periodo\n")
-print(coeftest(m_us, vcov. = vcov_hac(m_us, lag = 18)))
+print(euro$us)
 # Nell'area euro il rendimento reale è significativamente più basso quando
 # l'inflazione è alta; negli USA, nello stesso periodo, la stima è vicina a zero.
 # Con finestre di 12 mesi sovrapposte, due osservazioni consecutive hanno 11
@@ -111,12 +102,26 @@ print(coeftest(m_us, vcov. = vcov_hac(m_us, lag = 18)))
 # ritardo 11. Errori standard OLS sarebbero molto troppo piccoli.
 
 # -----------------------------------------------------------------------------
-titolo("Esercizio 6. Test sup-F di Andrews (1993) con data di rottura ignota")
-fs_stat <- Fstats(R ~ attesa + inattesa, data = campione, from = 0.15,
-                  vcov. = function(x, ...) NeweyWest(x, lag = LAG_HAC, prewhite = FALSE))
-print(sctest(fs_stat, type = "supF"))
-cat("Data di rottura stimata:", mese(campione$date[fs_stat$breakpoint]), "\n")
-# Il test sup-F verifica la stabilità di TUTTI i coefficienti, intercetta
-# compresa, e cerca la data che massimizza la statistica F. La data stimata può
-# quindi riflettere cambiamenti del rendimento medio, non solo di gamma, e
-# differire dal 2000 suggerito dalle finestre mobili.
+titolo("Esercizio 6. Errore di misura quando beta = gamma")
+print(bind_rows(lapply(c(0, 0.10, 0.20), simula_em, beta = -1, gamma = -1)) |>
+        mutate(across(everything(), f2)))
+# Con beta = gamma l'errore composito (gamma - beta) * v è nullo: il modello
+# equivale a regredire R su pi_t, che si osserva senza errore, e le stime non
+# sono distorte qualunque sia l'errore di misura.
+
+# -----------------------------------------------------------------------------
+titolo("Esercizio 7. Orizzonti lunghi per sottoperiodo")
+for (periodo in list(c("1953-01-01", "1989-12-01"), c("1990-01-01", "2100-01-01"))) {
+  z <- campione |>
+    filter(date >= as.Date(periodo[1]), date <= as.Date(periodo[2])) |>
+    transmute(r60 = cumula(100 * log(1 + R / 100), 60), pi60 = cumula(pi, 60)) |>
+    filter(!is.na(r60))
+  m <- lm(r60 ~ pi60, data = z)
+  ct <- coeftest(m, vcov. = vcov_hac(m, lag = 90))
+  cat(format(as.Date(periodo[1]), "%Y"), "-", ifelse(periodo[2] > "2099", "2026", format(as.Date(periodo[2]), "%Y")),
+      ": pendenza a 60 mesi", f2(ct["pi60", 1]), "(", f2(ct["pi60", 2]), "), periodi indipendenti",
+      floor(nrow(z) / 60), "\n")
+}
+# Con così pochi periodi indipendenti le stime a orizzonte lungo sono molto
+# imprecise e dipendono dal campione: per questo Boudoukh e Richardson (1993)
+# usano due secoli di dati.

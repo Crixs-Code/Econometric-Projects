@@ -1,123 +1,133 @@
 # Le azioni proteggono dall'inflazione?
 
 Materiale per un seminario di econometria finanziaria (corso triennale, 60-90
-minuti): lezione in R Markdown, slide, script R ed esercizi con soluzioni. Usa
-solo dati pubblici, scaricati con due pacchetti R.
+minuti): note della lezione per gli studenti, 30 slide PowerPoint con le note
+del relatore, script R ed esercizi con soluzioni. Usa solo dati pubblici,
+scaricati con due pacchetti R.
 
 **Domanda di ricerca.** I rendimenti azionari compensano l'inflazione, attesa e
-inattesa? La relazione è stabile nel tempo? I settori che in passato hanno
-protetto dall'inflazione l'hanno fatto anche nel 2021-22?
+inattesa? La relazione è stabile nel tempo? Perché ha il segno che ha? I
+settori che in passato hanno protetto dall'inflazione l'hanno fatto anche nel
+2021-22?
 
-**Metodi.** Regressione di Fama e Schwert (1977), tre misure dell'inflazione
-attesa (T-bill, AR ricorsivo, sondaggio Michigan), regressione di Mincer e
-Zarnowitz, errori standard di Newey-West, test di Wald, stime su finestre
-mobili, test di rottura strutturale, variabile omessa (ipotesi proxy di Fama,
-1981), verifica fuori campione.
+**Teoria.** Ipotesi di Fisher, modello di Gordon, cinque spiegazioni della
+relazione negativa (ipotesi proxy, illusione monetaria, tasse, causalità
+inversa, inflazione "buona" e "cattiva"), orizzonte temporale.
 
-## Perché questo tema
-
-Il tema è stato scelto perché:
-
-- i dati sono tutti pubblici e si scaricano con due pacchetti R (`frenchdata`
-  per la Kenneth R. French Data Library, `quantmod` per FRED), senza
-  registrazioni né chiavi;
-- il modello è una regressione lineare, ma porta a temi econometrici avanzati e
-  spiegabili: variabili non osservate, inferenza robusta, instabilità dei
-  parametri, variabili omesse, valutazione fuori campione;
-- la letteratura è consolidata (Fama e Schwert, 1977; Fama, 1981) e ha sviluppi
-  recenti (Boons et al., 2020; Cieslak e Pflueger, 2023), e l'inflazione del
-  2021-22 dà un caso concreto da discutere in aula.
+**Metodi.** Regressione di Fama e Schwert (1977); tre misure dell'inflazione
+attesa e regressione di Mincer e Zarnowitz; errore di misura (derivazione e
+Monte Carlo); ritardo di pubblicazione del CPI; errori standard di Newey-West e
+scelta dei ritardi; test di Wald; test di Chow e di Andrews; finestre mobili;
+formula della variabile omessa; regressioni a orizzonte lungo; verifica fuori
+campione con correlazioni di Pearson e Spearman.
 
 ## Contenuto
 
 | File | Cosa contiene |
 |---|---|
-| `lezione.Rmd` | Dispensa completa per gli studenti: testo, codice, tabelle, figure, esercizi, riferimenti |
-| `slides.Rmd` | 15 slide (ioslides) per presentare il seminario |
+| `lezione.html` | **Note della lezione da dare agli studenti** (file unico, si apre nel browser) |
+| `slides.pptx` | 30 slide con note del relatore, grafici e tabelle nativi di PowerPoint |
+| `lezione.Rmd` | Sorgente delle note |
+| `slides/crea_slides.js` | Generatore delle slide (legge i numeri da `output/risultati.json`) |
 | `R/01_dati.R` | Scarica i dati da Ken French e FRED e ne salva una copia in `data/` |
-| `R/02_analisi.R` | Tutta l'analisi; lezione e slide ne leggono i blocchi di codice |
-| `R/03_soluzioni_esercizi.R` | Soluzioni dei sei esercizi |
+| `R/02_analisi.R` | Tutta l'analisi; scrive anche `output/risultati.json` per le slide |
+| `R/03_soluzioni_esercizi.R` | Soluzioni dei sette esercizi |
 | `data/` | Creata da `R/01_dati.R` al primo avvio; non è nel repository (vedi *Note sui dati*) |
 
-`R/02_analisi.R` è l'unica fonte del codice: `lezione.Rmd` e `slides.Rmd` ne
-leggono i blocchi `## ---- nome ----` con `knitr::read_chunk()`. Una modifica
-allo script si riflette quindi in entrambi i documenti.
+Codice e numeri esistono in un solo posto, `R/02_analisi.R`:
+
+- `lezione.Rmd` ne legge i blocchi `## ---- nome ----` con `knitr::read_chunk()`;
+- le slide leggono tutti i numeri e le serie da `output/risultati.json`, scritto
+  dallo stesso script. Nessun numero delle slide è scritto a mano.
 
 ## Come eseguire
 
 Dalla cartella `seminario_inflazione_azioni/`.
 
-Pacchetti necessari (una volta sola):
+Pacchetti R necessari (una volta sola):
 
 ```r
 install.packages(c("frenchdata", "quantmod", "dplyr", "tidyr", "ggplot2",
                    "ggrepel", "sandwich", "lmtest", "car", "strucchange",
-                   "rmarkdown", "knitr"))
+                   "jsonlite", "rmarkdown", "knitr"))
 ```
 
 Serve `quantmod` 0.4.29 o successivo: con la 0.4.26 il download da FRED non
 funziona più. Se `getSymbols()` fallisce comunque, `R/01_dati.R` legge
 direttamente il CSV pubblico di FRED.
 
-Scaricare i dati. Non è obbligatorio: lezione, slide e script lo fanno da soli
-al primo avvio. Rieseguirlo aggiorna i dati e sovrascrive la copia in `data/`.
+Scaricare i dati. Non è obbligatorio: note e script lo fanno da soli al primo
+avvio. Rieseguirlo aggiorna i dati e sovrascrive la copia in `data/`.
 
 ```bash
 Rscript R/01_dati.R
 ```
 
-Compilare la lezione e le slide:
-
-```bash
-Rscript -e 'rmarkdown::render("lezione.Rmd")'
-```
-
-```bash
-Rscript -e 'rmarkdown::render("slides.Rmd")'
-```
-
-Eseguire l'analisi come script (tabelle e figure in `output/`) e le soluzioni:
+Eseguire l'analisi (tabelle e figure in `output/`, numeri per le slide in
+`output/risultati.json`):
 
 ```bash
 Rscript R/02_analisi.R
 ```
 
+Compilare le note della lezione:
+
+```bash
+Rscript -e 'rmarkdown::render("lezione.Rmd")'
+```
+
+Generare le slide (serve Node.js; la prima volta `npm install` scarica
+`pptxgenjs`):
+
+```bash
+cd slides && npm install && node crea_slides.js
+```
+
+Soluzioni degli esercizi:
+
 ```bash
 Rscript R/03_soluzioni_esercizi.R
 ```
 
-Le slide richiedono `rmarkdown` installato da CRAN: il pacchetto di sistema
-delle distribuzioni Debian e Ubuntu (`r-cran-rmarkdown`) non include i font di
-ioslides e la compilazione si ferma con un errore su `fonts.css`.
+## Scaletta del seminario (30 slide)
 
-## Scaletta del seminario
-
-| Minuti (90') | Minuti (60') | Blocco | Materiale |
+| Minuti (90') | Blocco | Slide | Note della lezione |
 |---|---|---|---|
-| 0-10 | 0-7 | La domanda e il fatto stilizzato | slide 2-3, lezione § 1 |
-| 10-20 | 7-14 | Il modello di Fama e Schwert e le ipotesi | slide 4, lezione § 2 |
-| 20-30 | 14-20 | Dati e R: download in diretta, il CPI mancante di ottobre 2025 | slide 5, lezione § 3 |
-| 30-42 | 20-28 | Misurare l'inflazione attesa e valutarne le previsioni | slide 6-7, lezione § 4 |
-| 42-57 | 28-40 | Stima con errori di Newey-West e test di Wald | slide 8-9, lezione § 5 |
-| 57-69 | 40-48 | Instabilità: sottocampioni, finestre mobili, test | slide 10-11, lezione § 6 |
-| 69-77 | — | Ipotesi proxy e variabile omessa | slide 12, lezione § 7 |
-| 77-87 | 48-56 | Settori e verifica fuori campione 2021-22 | slide 13-14, lezione § 8 |
-| 87-90 | 56-60 | Cosa portare a casa, esercizi | slide 15 |
+| 0-5 | Apertura e percorso | 1-2 | — |
+| 5-12 | La domanda e il fatto stilizzato | 3-4 | § 1 |
+| 12-25 | Fisher, Gordon, cinque spiegazioni, il modello | 5-8 | § 2-3 |
+| 25-35 | Dati, problemi dei dati, tre misure dell'aspettativa | 9-12 | § 4, § 5.1 |
+| 35-45 | Mincer e Zarnowitz, errore di misura, ritardo di pubblicazione | 13-15 | § 5.2-5.4 |
+| 45-58 | Newey-West, scelta dei ritardi, Wald, risultati | 16-19 | § 6-7 |
+| 58-70 | Instabilità: sottocampioni, Chow, Andrews, finestre mobili, perché | 20-23 | § 8 |
+| 70-78 | Variabile omessa e orizzonte | 24-25 | § 9-10 |
+| 78-88 | Settori, che cosa protegge, conclusioni | 26-28 | § 11-12 |
+| 88-90 | Domande; riferimenti (non da presentare) | 29-30 | Riferimenti |
 
-Nella versione da 60 minuti si salta l'ipotesi proxy (si cita solo nella
-chiusura) e si mostra il grafico delle finestre mobili senza la tabella dei
-sottocampioni.
+**Versione da 60 minuti:** si saltano le slide 10, 14, 15, 17, 18, 21 e 25,
+indicate come "saltabili" nel sottotitolo; il loro contenuto resta nelle note
+della lezione. Ogni slide ha note del relatore con il testo da dire, i numeri
+da citare, i tempi e le domande probabili.
 
 ## Risultati principali (dati scaricati il 18 novembre 2026)
 
-- Su 1953-2026 i coefficienti dell'inflazione attesa e inattesa sono negativi
-  (circa -1) e la copertura completa è rifiutata (p = 0,010).
+- Su 1953-2026 i coefficienti dell'inflazione attesa e inattesa sono circa -1;
+  la copertura completa è rifiutata (p = 0,010), ma il segno negativo non è
+  significativo su tutto il campione (t rispetto a 0 intorno a -1,3).
 - Il modello AR(3) ricorsivo prevede l'inflazione mensile meglio del T-bill e
-  del sondaggio Michigan (RMSE 0,249 contro 0,331 e 0,265, dal 1978).
+  del sondaggio Michigan (RMSE 0,249 contro 0,331 e 0,265, dal 1978). Usando
+  solo i dati già pubblicati le conclusioni non cambiano.
+- In un Monte Carlo con beta = 1 e gamma = -2, un errore di misura
+  nell'inflazione attesa porta beta stimato fino a -0,20 e gamma a -1,28.
 - La sensibilità all'inflazione inattesa è -2,97 nel 1953-1999 e +1,26 nel
-  2000-2020; la differenza è significativa (p = 0,002).
+  2000-2020; la differenza è significativa (p = 0,002). Il test di Andrews
+  rifiuta la stabilità (sup-F 23,5, valore critico 13,9, rottura stimata a
+  dicembre 1974).
 - Controllando per la crescita futura della produzione, il coefficiente
-  dell'inflazione attesa passa da -1,36 a -0,08 (ipotesi proxy).
+  dell'inflazione attesa passa da -1,36 a -0,08 (ipotesi proxy); la formula
+  della variabile omessa spiega esattamente la differenza.
+- A orizzonti lunghi la pendenza si avvicina a zero (-0,27 a 60 mesi) ma resta
+  lontana da 1; ci sono solo 13 periodi indipendenti di 5 anni.
 - L'energia, unico settore con sensibilità positiva fino al 2020, ha reso il
   133% reale nel 2021-22. Correlazione tra sensibilità storica e rendimento
   2021-22: 0,78 con Pearson, 0,21 con Spearman, -0,03 con Spearman senza
@@ -130,7 +140,8 @@ sottocampioni.
   utente li scarica con `R/01_dati.R` (gratis, senza registrazione). Ken French
   e FRED rivedono periodicamente le serie, quindi un download successivo può
   dare numeri leggermente diversi da quelli riportati qui; la copia in `data/`
-  rende stabili i risultati sulla propria macchina.
+  rende stabili i risultati sulla propria macchina. Le note e le slide
+  versionate usano i dati scaricati il 18 novembre 2026.
 - Rendimenti: `Fama/French 3 Factors` (mercato = Mkt-RF + RF) e
   `12 Industry Portfolios` (ponderati per capitalizzazione), % mensili.
 - Inflazione: CPI-U destagionalizzato (`CPIAUCSL`), variazione logaritmica

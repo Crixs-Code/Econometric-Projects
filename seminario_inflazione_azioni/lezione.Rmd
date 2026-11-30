@@ -1,15 +1,17 @@
 ---
 title: "Le azioni proteggono dall'inflazione?"
-subtitle: "Seminario di econometria finanziaria: una lezione con dati pubblici e R"
+subtitle: "Note della lezione · Seminario di econometria finanziaria"
+date: "Versione di novembre 2026"
 lang: it
 output:
   html_document:
     toc: true
     toc_float: true
+    toc_depth: 2
     number_sections: true
     df_print: kable
     math_method: mathml
-    code_folding: show
+    code_folding: hide
     fig_width: 8
     fig_height: 5
 ---
@@ -17,103 +19,248 @@ output:
 ```{r init, include = FALSE}
 knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
                       fig.align = "center", dpi = 150)
-SALVA_OUTPUT <- FALSE                 # la lezione non scrive in output/
-knitr::read_chunk("R/02_analisi.R")   # i blocchi di codice vengono dallo script
+SALVA_OUTPUT <- FALSE                 # le note non scrivono in output/
+knitr::read_chunk("R/02_analisi.R")   # il codice viene dallo script di analisi
 mese_it <- function(x) paste(c("gennaio", "febbraio", "marzo", "aprile", "maggio",
                                "giugno", "luglio", "agosto", "settembre", "ottobre",
                                "novembre", "dicembre")[as.integer(format(x, "%m"))],
                              format(x, "%Y"))
+tab <- function(x, ...) knitr::kable(x, align = c("l", rep("r", ncol(x) - 1)), ...)
 ```
 
-```{r setup, include = FALSE}
+```{r calcoli, include = FALSE, ref.label = c("setup", "dati", "misure-attese", "fig-motivazione", "tab-misure", "errore-misura-mc", "fig-misure", "stima-fs", "t-statistiche", "hac-lag", "ritardo-pubblicazione", "fig-coefficienti", "sottocampioni", "test-rottura", "andrews", "fig-andrews", "fig-rolling", "proxy", "proxy-scomposizione", "orizzonte", "industrie", "fig-industrie", "area-euro")}
 ```
 
-```{r dati, include = FALSE}
-```
+# Come usare queste note {-}
 
-```{r fig-motivazione, include = FALSE}
-```
+Queste note accompagnano il seminario e si leggono anche da sole. Seguono un
+percorso in quattro tappe:
 
-# Obiettivi della lezione {-}
+1. **la domanda economica** e la teoria che dovrebbe rispondere (§ 1-2);
+2. **il modello econometrico** e i dati (§ 3-5);
+3. **la stima e l'inferenza**, con i risultati e i loro limiti (§ 6-10);
+4. **le applicazioni**: settori, verifica fuori campione e strumenti alternativi
+   (§ 11-12).
 
-Alla fine della lezione lo studente sa:
+Alla fine trovate un riepilogo, domande di autoverifica con le risposte,
+esercizi, un glossario e la bibliografia.
 
-1. tradurre una domanda finanziaria ("le azioni proteggono dall'inflazione?") in
-   un modello di regressione con ipotesi verificabili;
-2. distinguere la componente **attesa** da quella **inattesa** di una variabile
-   macroeconomica, e capire che la prima non si osserva: va misurata;
-3. usare errori standard **robusti a eteroschedasticità e autocorrelazione**
-   (Newey-West) e un test di Wald su più vincoli;
-4. riconoscere un coefficiente **instabile nel tempo** e verificarlo
-   formalmente;
-5. leggere un risultato alla luce di una **variabile omessa** (l'ipotesi "proxy"
-   di Fama);
-6. valutare **fuori campione** se una stima storica serve a qualcosa.
+**Prerequisiti.** Regressione lineare (OLS), test t e F, logaritmi e
+rendimenti, nozioni di base di R.
 
-*Prerequisiti:* regressione lineare, test t e F, nozioni di base di R.
-*Durata:* 60-90 minuti (la scaletta è nel `README.md`).
-*Dati:* solo fonti pubbliche, scaricate con due pacchetti R (`frenchdata` e
-`quantmod`).
+**Il codice.** Ogni risultato è prodotto da codice R, nascosto per rendere la
+lettura scorrevole: il pulsante *Code* accanto a ciascun blocco lo mostra. Il
+codice completo è nella cartella `R/` del repository: `01_dati.R` scarica i
+dati, `02_analisi.R` fa tutte le stime, `03_soluzioni_esercizi.R` risolve gli
+esercizi. I numeri di queste note usano i dati scaricati il
+`r sub("Scaricato il: ", "", readLines("data/LEGGIMI_dati.txt")[1])`;
+un download successivo può dare valori leggermente diversi, perché le fonti
+rivedono le serie.
+
+**Notazione.**
+
+| Simbolo | Significato | Unità |
+|---|---|---|
+| $R_t$ | rendimento nominale del mercato azionario nel mese $t$ | % mensile |
+| $\pi_t$ | inflazione del mese $t$: $100 \cdot \ln(CPI_t / CPI_{t-1})$ | % mensile |
+| $E_{t-1}[\pi_t]$ | inflazione attesa per il mese $t$ con l'informazione di fine $t-1$ | % mensile |
+| $UI_t = \pi_t - E_{t-1}[\pi_t]$ | inflazione inattesa (la "sorpresa") | % mensile |
+| $i_t$ | rendimento del T-bill a un mese, noto all'inizio del mese | % mensile |
+| $\beta$, $\gamma$ | effetto dell'inflazione attesa e di quella inattesa sul rendimento | — |
 
 # La domanda
 
 Nel 2022 l'inflazione USA ha superato il 9% su base annua, il valore più alto
-dagli anni Ottanta. Un'idea molto diffusa è che le azioni siano una buona
-protezione: rappresentano diritti su attività reali (impianti, marchi, scorte),
-quindi i loro prezzi dovrebbero salire con il livello generale dei prezzi. Nel
-2022, però, il mercato azionario USA ha perso il
+dagli anni Ottanta. Una convinzione diffusa tra risparmiatori e operatori è che
+le azioni proteggano dall'inflazione: un'azione è un diritto su attività reali
+(impianti, marchi, scorte), quindi il suo prezzo dovrebbe salire con il livello
+generale dei prezzi. Nel 2022, invece, il mercato azionario USA ha perso il
 `r f1(abs(annuale$R_reale[annuale$anno == 2022]))`% in termini reali.
 
 ```{r mostra-motivazione, echo = FALSE}
 p_motivazione
 ```
 
-La figura mostra un fatto stilizzato noto da cinquant'anni (Bodie, 1976; Nelson,
-1976; Fama e Schwert, 1977): negli anni di inflazione alta i rendimenti reali
-delle azioni tendono a essere più bassi. La correlazione tra rendimento reale e
-inflazione, su `r nrow(annuale)` anni, è `r f2(cor_annua)`. Il 2021 mostra però
-che la regola ha eccezioni.
+La figura mostra un fatto stilizzato noto da cinquant'anni (Bodie, 1976;
+Nelson, 1976; Fama e Schwert, 1977): negli anni di inflazione alta i
+rendimenti reali delle azioni tendono a essere più bassi. La correlazione tra
+rendimento reale annuo e inflazione, su `r nrow(annuale)` anni, è
+`r f2(cor_annua)`. Ci sono però eccezioni importanti, come il 2021.
 
-La correlazione non basta per rispondere alla domanda: l'inflazione è in parte
-**prevista** dagli investitori e in parte è una **sorpresa**, e le due
-componenti possono avere effetti diversi. Serve un modello.
+**Domande di questa lezione.**
 
-# Il modello di Fama e Schwert
+1. Le azioni compensano l'inflazione *attesa*? E quella *inattesa*?
+2. La relazione è stabile nel tempo?
+3. Perché la relazione ha il segno che ha?
+4. Alcuni settori proteggono meglio di altri, anche fuori campione?
 
-## L'ipotesi di Fisher applicata alle azioni
+Una correlazione non basta a rispondere: l'inflazione è in parte **prevista**
+dagli investitori e in parte è una **sorpresa**, e le due componenti possono
+avere effetti diversi. Serve un modello economico e uno econometrico.
 
-Fisher (1930) sostiene che i rendimenti nominali attesi incorporano
-l'inflazione attesa uno a uno, lasciando invariato il rendimento reale. Per un
-titolo che protegge completamente dall'inflazione, inoltre, anche le sorprese
-inflazionistiche dovrebbero tradursi uno a uno in rendimenti nominali più alti.
+# La teoria economica
 
-Fama e Schwert (1977) traducono le due idee in una regressione:
+## L'ipotesi di Fisher
+
+Fisher (1930) distingue il tasso d'interesse nominale $i$ da quello reale $r$:
 
 $$
-R_t = \alpha + \beta \, E_{t-1}[\pi_t] + \gamma \, \big(\pi_t - E_{t-1}[\pi_t]\big) + \varepsilon_t
+(1 + i) = (1 + r)(1 + \pi^e) \quad \Longrightarrow \quad i \approx r + \pi^e .
 $$
 
-- $R_t$: rendimento nominale del mercato azionario nel mese $t$;
-- $\pi_t$: inflazione del mese $t$;
-- $E_{t-1}[\pi_t]$: inflazione attesa con l'informazione disponibile a fine
-  mese $t-1$;
-- $\pi_t - E_{t-1}[\pi_t]$: inflazione **inattesa**.
+Secondo l'**ipotesi di Fisher** il tasso reale è determinato da fattori reali
+(produttività, preferenze) e non dipende dall'inflazione: i rendimenti nominali
+attesi incorporano quindi l'inflazione attesa *uno a uno*. L'idea vale per
+qualsiasi attività, non solo per le obbligazioni:
+
+$$
+E_{t-1}[R_{j,t}] = E_{t-1}[r_{j,t}] + E_{t-1}[\pi_t] .
+$$
+
+## Che cosa vuol dire "proteggere dall'inflazione"
+
+Un'attività **protegge dall'inflazione** se il suo rendimento *reale* non
+dipende dall'inflazione. Ci sono due livelli di protezione:
+
+- **dall'inflazione attesa:** il rendimento nominale atteso sale di un punto per
+  ogni punto di inflazione attesa (ipotesi di Fisher);
+- **dall'inflazione inattesa:** quando l'inflazione sorprende, il prezzo
+  dell'attività si rivaluta subito di altrettanto.
+
+*Esempio.* Un T-bill a un mese protegge dall'inflazione attesa, perché il suo
+tasso viene fissato all'inizio del mese incorporando le aspettative (Fama,
+1975). Non protegge da quella inattesa: il rendimento è già fissato quando
+arriva la sorpresa. Un titolo indicizzato all'inflazione (TIPS negli USA,
+BTP€i e BTP Italia in Italia) protegge da entrambe per costruzione.
+
+## Perché le azioni dovrebbero proteggere: il modello di Gordon
+
+Il modello di Gordon valuta un'azione come il valore attuale di dividendi che
+crescono a tasso costante $g$, scontati al tasso $k$:
+
+$$
+P_t = \frac{D_{t+1}}{k - g} .
+$$
+
+Supponiamo che l'inflazione salga a $\pi$ e che tutto si muova "in termini
+reali":
+
+1. il tasso di sconto nominale incorpora l'inflazione: $k = k_r + \pi$;
+2. i dividendi nominali crescono con i prezzi: $g = g_r + \pi$;
+3. quindi $k - g = k_r - g_r$ non cambia, il prezzo **reale** non cambia e
+   quello nominale cresce con l'inflazione.
+
+Il rendimento nominale atteso diventa $k_r + \pi$: le azioni proteggono
+dall'inflazione attesa ($\beta = 1$). Su questo argomento si basa l'idea
+delle azioni come "attività reali".
+
+## Perché nei dati non lo fanno: cinque spiegazioni
+
+Il fatto stilizzato contraddice il modello di Gordon. La letteratura propone
+cinque spiegazioni, non alternative tra loro.
+
+**1. L'ipotesi proxy (Fama, 1981).** Secondo la teoria quantitativa della
+moneta, una crescita reale attesa più alta aumenta la domanda di moneta; a
+parità di offerta di moneta, i prezzi crescono meno. Inflazione alta e
+crescita futura bassa vanno quindi insieme. Poiché le azioni salgono quando le
+prospettive di crescita migliorano, si osserva una relazione negativa tra
+azioni e inflazione che in realtà riflette la crescita: l'inflazione fa da
+*proxy* dell'attività reale. Lo verifichiamo nel § 9.
+
+**2. L'illusione monetaria (Modigliani e Cohn, 1979).** Gli investitori
+confondono grandezze reali e nominali: scontano i dividendi *reali* con tassi
+*nominali*, cioè usano $P = D/(k_r + \pi - g_r)$. Quando l'inflazione sale, il
+prezzo scende, e le azioni risultano sottovalutate rispetto al loro valore
+razionale. Campbell e Vuolteenaho (2004) trovano che il livello
+dell'inflazione spiega gran parte delle oscillazioni di questa
+sottovalutazione nel tempo.
+
+**3. Le tasse (Feldstein, 1980).** Negli USA le plusvalenze sono tassate in
+termini nominali e gli ammortamenti si calcolano al costo storico. Con
+l'inflazione i profitti contabili gonfiano gli utili tassabili: l'aliquota
+effettiva sale, il rendimento reale dopo le tasse scende e con esso il prezzo
+delle azioni.
+
+**4. La causalità inversa (Geske e Roll, 1983).** Un calo della Borsa anticipa
+un rallentamento dell'economia, quindi minori entrate fiscali e deficit più
+alti. Se la banca centrale finanzia una parte del deficit, segue più
+inflazione. La correlazione negativa nasce da una catena fiscale e monetaria
+che parte dalla Borsa.
+
+**5. Il tipo di inflazione (Boons, Duarte, de Roon e Szymanowska, 2020;
+Cieslak e Pflueger, 2023).** Un'inflazione spinta da **shock di offerta**
+(petrolio, catene di fornitura) arriva con meno crescita ed è una cattiva
+notizia per le azioni; un'inflazione spinta dalla **domanda** arriva con più
+crescita ed è una buona notizia. Il segno della relazione dipende quindi da
+quale tipo di inflazione prevale. Lo vediamo nel § 8.
+
+| Spiegazione | Meccanismo | Che cosa prevede |
+|---|---|---|
+| Proxy (Fama, 1981) | inflazione e crescita futura correlate negativamente | relazione negativa spuria, che si attenua controllando per la crescita |
+| Illusione monetaria (Modigliani e Cohn, 1979) | sconto dei dividendi reali con tassi nominali | prezzi bassi quando l'inflazione è alta |
+| Tasse (Feldstein, 1980) | imposte su profitti e plusvalenze nominali | rendimento reale netto più basso con inflazione alta |
+| Causalità inversa (Geske e Roll, 1983) | Borsa → deficit → monetizzazione → inflazione | la Borsa anticipa l'inflazione |
+| Tipo di inflazione (Boons et al., 2020) | offerta contro domanda | segno della relazione variabile nel tempo |
+
+## L'orizzonte temporale conta
+
+Tutte queste spiegazioni riguardano soprattutto orizzonti brevi. Boudoukh e
+Richardson (1993), con due secoli di dati USA e britannici, trovano che a
+orizzonti di cinque anni i rendimenti nominali delle azioni crescono con
+l'inflazione. Come riassumono Cieslak e Pflueger (2023), la crescita è però
+meno che proporzionale, quindi i rendimenti reali restano più bassi quando
+l'inflazione è alta. Lo verifichiamo sui nostri dati nel § 10.
+
+# Il modello econometrico
+
+## La regressione di Fama e Schwert
+
+Fama e Schwert (1977) traducono l'ipotesi di Fisher in una regressione:
+
+$$
+R_t = \alpha + \beta \, E_{t-1}[\pi_t] + \gamma \, \big(\pi_t - E_{t-1}[\pi_t]\big) + \varepsilon_t .
+$$
+
+## Aspettative razionali e scomposizione
+
+$E_{t-1}[\pi_t]$ è l'aspettativa **condizionata** all'informazione disponibile
+alla fine del mese $t-1$. Se le aspettative sono **razionali**, l'errore di
+previsione $UI_t = \pi_t - E_{t-1}[\pi_t]$ ha tre proprietà:
+
+1. ha media zero;
+2. è incorrelato con tutto ciò che si sapeva in $t-1$, inclusa l'aspettativa
+   stessa;
+3. non è prevedibile: errori di mesi diversi sono incorrelati.
+
+Dalla seconda proprietà segue che i due regressori, componente attesa e
+componente inattesa, sono incorrelati: i loro coefficienti si stimano
+separatamente senza che l'uno "rubi" l'effetto all'altro.
+
+**Perché separarli?** L'inflazione attesa è già nei prezzi e agisce sul
+rendimento *atteso*: $\beta$ misura quanto il rendimento richiesto si adegua.
+L'inflazione inattesa è una notizia e agisce sul rendimento *realizzato*
+attraverso la rivalutazione dei prezzi: $\gamma$ misura la reazione alla
+notizia.
+
+## Le ipotesi da verificare
 
 | Ipotesi | Vincolo | Significato |
 |---|---|---|
-| Protezione dall'inflazione attesa | $\beta = 1$ | il rendimento atteso sale con l'inflazione attesa |
+| Protezione dall'inflazione attesa | $\beta = 1$ | il rendimento atteso sale con l'inflazione attesa (Fisher) |
 | Protezione dall'inflazione inattesa | $\gamma = 1$ | una sorpresa sui prezzi si riflette subito nei corsi |
 | Copertura completa | $\beta = \gamma = 1$ | test di Wald congiunto |
 | Nessuna relazione | $\beta = \gamma = 0$ | le azioni ignorano l'inflazione |
 
-**Il punto delicato:** $E_{t-1}[\pi_t]$ non si osserva. Ogni stima del modello
-dipende da come la si misura.
+**Attenzione.** La regressione misura un'**associazione**: inflazione e
+rendimenti rispondono agli stessi shock (petrolio, politica monetaria,
+produttività). I coefficienti non sono effetti causali, ma rispondono alla
+domanda pratica: un investitore in azioni è protetto quando l'inflazione sale?
 
 # I dati
 
-Tutti i dati sono pubblici e si scaricano con due pacchetti R. Lo script
-`R/01_dati.R` li scarica e ne salva una copia in `data/`, così la lezione resta
-riproducibile anche quando le fonti rivedono le serie.
+## Fonti e pacchetti R
+
+Tutti i dati sono pubblici e si scaricano gratis con due pacchetti R.
 
 | Variabile | Fonte | Pacchetto R | Serie |
 |---|---|---|---|
@@ -124,11 +271,12 @@ riproducibile anche quando le fonti rivedono le serie.
 | Inflazione attesa, sondaggio | FRED (Università del Michigan) | `quantmod` | `MICH` |
 | Produzione industriale | FRED | `quantmod` | `INDPRO` |
 
-Il cuore di `R/01_dati.R` sono poche righe:
+Il cuore di `R/01_dati.R` sono poche righe (serve `quantmod` 0.4.29 o
+successivo):
 
-```{r scarica, eval = FALSE}
+```{r scarica, eval = FALSE, class.source = "fold-show"}
 library(frenchdata)
-library(quantmod)     # serve la versione >= 0.4.29
+library(quantmod)
 
 ff3   <- download_french_data("Fama/French 3 Factors")
 ind12 <- download_french_data("12 Industry Portfolios")
@@ -136,159 +284,381 @@ cpi   <- getSymbols("CPIAUCSL", src = "FRED", auto.assign = FALSE)
 mich  <- getSymbols("MICH",     src = "FRED", auto.assign = FALSE)
 ```
 
-La lezione legge lo snapshot e costruisce le variabili:
+## Costruzione delle variabili
+
+- **Rendimento del mercato:** $R_t = (\text{Mkt-RF})_t + RF_t$, cioè il
+  rendimento ponderato per capitalizzazione di tutte le azioni NYSE, AMEX e
+  NASDAQ, in % mensile.
+- **Inflazione:** $\pi_t = 100 \cdot \ln(CPI_t / CPI_{t-1})$, con il CPI
+  destagionalizzato.
+- **Rendimento reale:** $(1 + R_t)/(1 + \pi_t) - 1$; sui mesi la differenza
+  $R_t - \pi_t$ è un'ottima approssimazione.
 
 ```{r mostra-dati, ref.label = "dati", eval = FALSE}
 ```
 
-```{r leggimi, echo = FALSE, comment = ""}
-cat(readLines("data/LEGGIMI_dati.txt")[1], "\n")
-```
+Il campione va da `r mese_it(min(campione$date))` a
+`r mese_it(max(campione$date))` (`r nrow(campione)` mesi) e parte dal 1953
+come quello di Fama e Schwert (1977).
 
-**Un problema reale dei dati.** Il CPI di
-`r mese_it(mesi_imputati)` non è mai stato pubblicato, perché il
-governo federale USA era chiuso. Senza correzione, la variazione di due mesi
-verrebbe attribuita a un solo mese. Lo script interpola il livello dei prezzi
-in modo geometrico, cioè divide la variazione in parti uguali tra i due mesi.
+## Dati reali, problemi reali
+
+1. **Destagionalizzazione.** Usiamo il CPI destagionalizzato, altrimenti la
+   stagionalità dei prezzi (saldi, energia d'inverno) finirebbe nell'inflazione
+   "inattesa". Il filtro di destagionalizzazione usa però anche dati
+   successivi: è un piccolo uso del futuro.
+2. **Revisioni.** Le serie scaricate oggi sono quelle *rivedute*. Un
+   investitore dell'epoca vedeva dati diversi (le versioni storiche sono
+   nell'archivio ALFRED della Fed di St. Louis).
+3. **Ritardo di pubblicazione.** Il CPI del mese $t-1$ esce verso la metà del
+   mese $t$: a fine $t-1$ non è ancora noto. Lo trattiamo nel § 5.4.
+4. **Un dato mancante.** Il CPI di `r mese_it(mesi_imputati)` non è mai stato
+   pubblicato, perché il governo federale USA era chiuso. Senza correzione la
+   variazione di due mesi verrebbe attribuita a un solo mese. Lo ricostruiamo
+   per **interpolazione geometrica**: la variazione tra settembre e novembre
+   si divide in parti uguali tra i due mesi.
 
 # Misurare l'inflazione attesa
 
-Usiamo tre misure, tutte disponibili alla fine del mese precedente.
+## Tre misure (e una quarta)
 
-1. **Tasso del T-bill a un mese** (Fama, 1975). Se il tasso d'interesse reale
-   è costante, il tasso nominale a un mese è l'inflazione attesa più una
-   costante, e la costante finisce nell'intercetta della regressione.
-2. **Modello AR(3) ricorsivo.** Si prevede l'inflazione con i suoi tre valori
-   passati. I coefficienti si stimano ogni mese con i soli dati disponibili
-   fino a quel momento (finestra crescente), così la previsione non usa il
-   futuro.
-3. **Sondaggio dell'Università del Michigan.** Le famiglie dichiarano
-   l'inflazione che si aspettano nei 12 mesi successivi. Dividendo per 12 si
-   ottiene una stima mensile. È disponibile solo dal 1978.
+$E_{t-1}[\pi_t]$ non si osserva: va misurata, e ogni misura si basa su
+un'ipotesi.
 
-```{r misure-attese}
+| Misura | Ipotesi implicita | Quando fallisce |
+|---|---|---|
+| **T-bill a un mese** (Fama, 1975) | tasso reale costante: $i_t = r + E_{t-1}[\pi_t]$ | quando il tasso reale si muove (Volcker; tassi a zero nel 2009-2015 e nel 2020-2022) |
+| **AR(3) ricorsivo** | l'inflazione dipende dal suo passato; coefficienti stimati solo con dati fino a $t-1$ | usa dati rivisti; ignora informazioni non contenute nel passato dell'inflazione |
+| **Sondaggio Michigan / 12** | le famiglie prevedono correttamente; inflazione uguale in ciascuno dei 12 mesi | orizzonte annuale applicato a un mese; distorsioni nelle aspettative delle famiglie |
+| *Breakeven dei TIPS* (non usata) | differenza tra rendimento nominale e reale = inflazione attesa | esiste solo dal 2003 (`T10YIE` su FRED) e contiene premi per il rischio d'inflazione e per la liquidità (Bekaert e Wang, 2010) |
+
+**Il modello AR(3) ricorsivo.** Per ogni mese $t$ si stima
+$\pi_s = c + \phi_1 \pi_{s-1} + \phi_2 \pi_{s-2} + \phi_3 \pi_{s-3} + u_s$
+usando solo le osservazioni fino a $t-1$ (finestra crescente), e poi si
+prevede $\pi_t$. In questo modo la previsione non usa informazioni future: è
+una previsione *pseudo fuori campione*.
+
+```{r mostra-misure, ref.label = "misure-attese", eval = FALSE}
 ```
 
-Il campione della lezione va da `r mese_it(min(campione$date))` a
-`r mese_it(max(campione$date))` (`r nrow(campione)` mesi) e parte dal 1953 come
-quello di Fama e Schwert (1977).
-
-```{r fig-misure, echo = FALSE, fig.height = 7}
+```{r mostra-fig-misure, echo = FALSE, fig.height = 7}
+p_misure
 ```
 
-Una buona misura deve **prevedere bene** l'inflazione. La tabella confronta le
-tre misure sul campione comune (dal 1978) con due criteri:
+## Valutare una previsione: la regressione di Mincer e Zarnowitz
 
-- errore medio e RMSE;
-- regressione di **Mincer e Zarnowitz** (1969), $\pi_t = a + b \, E_{t-1}[\pi_t] + u_t$,
-  in cui una previsione corretta ha $a = 0$ e $b = 1$.
+Una buona misura deve prevedere bene l'inflazione. Oltre all'errore medio e
+all'RMSE (la radice dell'errore quadratico medio) si usa la regressione di
+**Mincer e Zarnowitz (1969)**:
 
-```{r tab-misure}
+$$
+\pi_t = a + b \, E_{t-1}[\pi_t] + u_t .
+$$
+
+Una previsione corretta ha $a = 0$ e $b = 1$: in media non sbaglia, e quando
+prevede un punto in più l'inflazione sale davvero di un punto. Se $b < 1$ la
+previsione si muove troppo, se $b > 1 $ troppo poco. Il test congiunto
+$a = 0, b = 1$ è un test di Wald (§ 6.3).
+
+```{r mostra-tab-misure, echo = FALSE}
+tab(tab_misure |>
+      mutate(across(c(`Errore medio`, RMSE, `Pendenza MZ`), f3),
+             `p (a=0, b=1)` = fp(`p (a=0, b=1)`)),
+    caption = "Campione comune dal 1978. RMSE in punti percentuali mensili.")
 ```
 
-- Il **T-bill** ha la pendenza più lontana da 1: per lunghi periodi (2009-2015,
-  2020-2022) il tasso era fermo a zero mentre l'inflazione si muoveva. L'ipotesi
-  di tasso reale costante non regge.
-- Il **modello AR(3)** è il più preciso su questo orizzonte di un mese e non
-  rifiuta $a = 0, b = 1$.
-- Il **sondaggio Michigan** ha una pendenza superiore a 1 ed è meno preciso del
-  modello AR su base mensile. Ang, Bekaert e Wei (2007) trovano invece che i
-  sondaggi battono i modelli statistici: loro però prevedono l'inflazione su
-  orizzonti trimestrali e annuali, e il nostro confronto mensile dà un vantaggio
-  ai modelli che usano i dati dell'ultimo mese. Il modello AR, inoltre, usa i
-  dati rivisti e non quelli disponibili in tempo reale: è un vantaggio che
-  nessun investitore aveva. (Esercizio 4.)
+- Il **T-bill** ha pendenza `r f2(tab_misure$"Pendenza MZ"[1])`: il tasso si
+  muove molto più dell'inflazione, e per anni è rimasto fermo a zero mentre
+  l'inflazione cambiava. L'ipotesi di tasso reale costante non regge.
+- Il **modello AR(3)** è il più preciso a un mese e non rifiuta $a = 0, b = 1$.
+- Il **sondaggio Michigan** ha pendenza `r f2(tab_misure$"Pendenza MZ"[3])`.
+  Ang, Bekaert e Wei (2007) trovano che i sondaggi prevedono meglio dei modelli
+  statistici, ma su orizzonti trimestrali e annuali: sull'orizzonte annuale lo
+  confermiamo anche noi (esercizio 4).
 
-**Messaggio:** misure diverse dell'inflazione attesa sono misure diverse,
-ciascuna con il proprio errore, della stessa variabile non osservata. È lo
-stesso problema dei rating ESG rumorosi, in un contesto in cui i dati sono
-pubblici.
+## L'errore di misura nell'inflazione attesa
 
-# Stima del modello
+Ogni misura approssima la vera aspettativa con un errore. Che cosa succede alle
+stime?
 
-## Errori standard robusti
+Indichiamo con $EI^*_t$ la vera aspettativa e con $UI^*_t$ la vera sorpresa.
+Osserviamo $EI_t = EI^*_t + v_t$, dove $v_t$ è un errore di misura
+indipendente da tutto il resto. Poiché l'inflazione $\pi_t = EI^*_t + UI^*_t$ si
+osserva senza errore, la sorpresa misurata è
 
-I rendimenti mensili hanno varianza che cambia nel tempo e residui che possono
-essere correlati da un mese all'altro. Gli errori standard OLS classici sono
-allora sbagliati. Usiamo la matrice di covarianza di **Newey e West (1987)**,
-robusta a eteroschedasticità e autocorrelazione fino a 12 mesi. Il test di
-copertura completa è un test di Wald su due vincoli con la stessa matrice.
+$$
+UI_t = \pi_t - EI_t = UI^*_t - v_t .
+$$
 
-```{r stima-fs}
+Sostituendo nel modello vero $R_t = \alpha + \beta\,EI^*_t + \gamma\,UI^*_t + \varepsilon_t$:
+
+$$
+R_t = \alpha + \beta\,EI_t + \gamma\,UI_t + \underbrace{(\gamma - \beta)\,v_t + \varepsilon_t}_{\text{errore composito}} .
+$$
+
+L'errore composito contiene $v_t$, che è correlato positivamente con $EI_t$ e
+negativamente con $UI_t$. Le conseguenze sono tre:
+
+1. **entrambe** le stime sono distorte, non solo quella del regressore misurato
+   con errore;
+2. le due stime si "avvicinano" tra loro: $\hat\beta$ è attratto verso $\gamma$
+   e $\hat\gamma$ verso $\beta$;
+3. la distorsione **sparisce se $\beta = \gamma$**: in quel caso il modello si
+   riduce a una regressione di $R_t$ su $\pi_t$, che si osserva senza errore.
+
+Un esperimento Monte Carlo lo mostra: simuliamo 500 campioni di 600 mesi con
+$\beta = 1$ e $\gamma = -2$ e aggiungiamo un errore di misura crescente
+all'inflazione attesa.
+
+```{r mostra-mc, ref.label = "errore-misura-mc", eval = FALSE}
 ```
 
-Tra parentesi gli errori standard di Newey-West.
-
-```{r fig-coefficienti, echo = FALSE, fig.height = 4.5}
+```{r mostra-tab-mc, echo = FALSE}
+tab(tab_mc |> mutate(across(everything(), f2)),
+    caption = "Medie delle stime su 500 simulazioni. L'inflazione attesa vera ha deviazione standard 0,2.")
 ```
 
-## Lettura dei risultati
+Con un errore di misura pari alla variabilità dell'aspettativa vera,
+$\hat\beta$ cambia addirittura segno. È lo stesso problema dei **rating ESG
+rumorosi**: Berg, Kölbel, Pavlova e Rigobon (NBER WP 30562) mostrano che
+l'errore di misura dei rating distorce le regressioni dei rendimenti sui
+punteggi ESG, e lo correggono strumentando il rating di un'agenzia con quelli
+delle altre.
 
-- Su tutto il campione `r tab_fs$Campione[1]` le stime di $\beta$ e $\gamma$ sono
-  **negative** (circa `r f2(tab_fs$beta[1])` e `r f2(tab_fs$gamma[1])` con il
-  T-bill). Il segno è l'opposto di quello previsto dall'ipotesi di Fisher.
-- La **copertura completa** ($\beta = \gamma = 1$) è **rifiutata** (p =
-  `r fp(tab_fs$p_copertura[1])`), sia con il T-bill sia con il modello AR.
-- Dal 1978 in poi le stime sono più vicine a zero e molto imprecise: con il
-  sondaggio Michigan non si rifiuta né la copertura completa (p =
-  `r fp(tab_fs$p_copertura[4])`) né l'assenza di relazione. Con
-  `r nrow(comune)` mesi di dati e rendimenti così variabili, i test hanno poca
-  potenza.
-- L'$R^2$ è circa l'1%: l'inflazione spiega una parte minima della variabilità
-  dei rendimenti mensili. Non è un difetto del modello: i rendimenti azionari
-  sono dominati dalle notizie, e l'inflazione è solo una di esse.
+## Il ritardo di pubblicazione
 
-La risposta, in breve: **le azioni non sono una protezione affidabile
-dall'inflazione**, e su tutto il periodo si sono comportate al contrario.
+L'AR(3) della lezione usa $\pi_{t-1}$ per prevedere $\pi_t$, ma il CPI di
+$t-1$ esce verso metà del mese $t$. Una previsione davvero disponibile a fine
+$t-1$ usa solo i dati fino a $t-2$: è una previsione *diretta a due passi*,
+che stima $\pi_s$ su $\pi_{s-2}, \pi_{s-3}, \pi_{s-4}$.
+
+```{r mostra-ritardo-codice, ref.label = "ritardo-pubblicazione", eval = FALSE}
+```
+
+```{r mostra-ritardo, echo = FALSE}
+tab(tab_ritardo |>
+      transmute(Previsione = Specificazione,
+                `beta (attesa)`    = paste0(f2(beta),  " (", f2(se_beta),  ")"),
+                `gamma (inattesa)` = paste0(f2(gamma), " (", f2(se_gamma), ")"),
+                `p: beta = gamma = 1` = fp(p_copertura),
+                RMSE = f3(RMSE)),
+    caption = "Campione 1953-2026; errori standard di Newey-West tra parentesi.")
+```
+
+La previsione peggiora (l'RMSE sale), ma le conclusioni non cambiano.
+
+# Inferenza con le serie storiche
+
+## Che cosa serve all'OLS
+
+Con le serie storiche l'OLS resta **consistente** se i regressori non sono
+correlati con l'errore dello stesso periodo (esogeneità contemporanea). Due
+caratteristiche dei rendimenti, però, rendono sbagliati gli errori standard
+classici:
+
+- **eteroschedasticità:** la varianza dei rendimenti cambia nel tempo, più
+  alta nelle crisi;
+- **autocorrelazione:** i residui di mesi vicini possono essere correlati,
+  soprattutto quando i dati si sovrappongono (§ 10).
+
+Le stime dei coefficienti restano valide; vanno corretti gli errori standard.
+
+## Gli errori standard di Newey e West
+
+La matrice di covarianza robusta di **Newey e West (1987)** ha la forma "a
+sandwich":
+
+$$
+\widehat{V}(\hat b) = (X'X)^{-1}\, \hat S \,(X'X)^{-1},
+\qquad
+\hat S = \sum_t \hat u_t^2 x_t x_t' + \sum_{j=1}^{L} w_j \sum_t \hat u_t \hat u_{t-j}\,(x_t x_{t-j}' + x_{t-j} x_t') ,
+$$
+
+con i **pesi di Bartlett** $w_j = 1 - j/(L+1)$, che decrescono con il ritardo
+e garantiscono una varianza positiva. Il primo termine corregge per
+l'eteroschedasticità (è la matrice di White), il secondo per l'autocorrelazione
+fino a $L$ mesi.
+
+**Quanti ritardi?** Le regole pratiche danno, per $T = `r T_oss`$ mesi,
+$L = 0{,}75\,T^{1/3} = `r regole_lag[[1]]`$ (Stock e Watson) e
+$L = 4\,(T/100)^{2/9} = `r regole_lag[[2]]`$ (Newey e West, 1994). Usiamo
+$L = 12$, una scelta prudente: più ritardi rendono la stima robusta a
+un'autocorrelazione più lunga, al costo di una stima più rumorosa. Con dati
+sovrapposti su $h$ mesi serve $L \ge h - 1$.
+
+```{r mostra-hac-codice, ref.label = "hac-lag", eval = FALSE}
+```
+
+```{r mostra-hac, echo = FALSE}
+tab(tab_hac |>
+      transmute(Covarianza,
+                `e.s. beta` = f2(se_beta), `e.s. gamma` = f2(se_gamma),
+                `p: beta = gamma = 1` = fp(p_copertura)),
+    caption = "Modello con il T-bill, 1953-2026.")
+```
+
+L'errore standard classico è troppo piccolo; quelli robusti sono simili tra
+loro. Qui conta soprattutto l'eteroschedasticità.
+
+## Il test di Wald su più vincoli
+
+Per verificare insieme $\beta = 1$ e $\gamma = 1$ si scrivono i vincoli come
+$R\,b = r$:
+
+$$
+R = \begin{pmatrix} 0 & 1 & 0 \\ 0 & 0 & 1 \end{pmatrix}, \qquad
+b = \begin{pmatrix} \alpha \\ \beta \\ \gamma \end{pmatrix}, \qquad
+r = \begin{pmatrix} 1 \\ 1 \end{pmatrix},
+$$
+
+e si calcola
+
+$$
+W = (R\hat b - r)' \,\big[R\, \widehat V \, R'\big]^{-1} (R\hat b - r) \;\sim\; \chi^2_q ,
+\qquad F = W / q ,
+$$
+
+con $q = 2$ vincoli e $\widehat V$ la matrice di Newey-West. Il test congiunto
+tiene conto della **correlazione tra le stime**: due test t separati non
+bastano, perché possono non rifiutare singolarmente vincoli che insieme sono
+rifiutati, o viceversa.
+
+# Risultati
+
+```{r mostra-stima, ref.label = "stima-fs", eval = FALSE}
+```
+
+```{r mostra-tab-fs, echo = FALSE}
+tab(tab_fs_testo, caption = "Errori standard di Newey-West (12 ritardi) tra parentesi.")
+```
+
+```{r mostra-coef, echo = FALSE, fig.height = 4.5}
+p_coef
+```
+
+## Diverso da 1 o diverso da 0?
+
+Sono due domande diverse, e i dati rispondono in modo diverso.
+
+```{r mostra-t, echo = FALSE}
+tab(tab_t |>
+      transmute(Specificazione, Campione,
+                `t (beta = 0)` = f2(t_beta_0), `t (beta = 1)` = f2(t_beta_1),
+                `t (gamma = 0)` = f2(t_gamma_0), `t (gamma = 1)` = f2(t_gamma_1)),
+    caption = "Statistiche t con errori di Newey-West. Valore critico al 5%: 1,96 in valore assoluto.")
+```
+
+- **La copertura è rifiutata.** Su tutto il campione le stime sono lontane da 1:
+  $t$ intorno a −2,5 e test congiunto con p = `r fp(tab_fs$p_copertura[1])`.
+- **Il segno negativo, invece, non è significativo** su tutto il campione:
+  rispetto a 0 le statistiche t sono intorno a −1,3. Possiamo dire che le
+  azioni *non proteggono*, non che *perdano* sistematicamente con l'inflazione.
+  Il segno negativo diventa significativo nei sottocampioni più vecchi (§ 8 ed
+  esercizio 1).
+- **Dal 1978** le stime sono vicine a zero e molto imprecise: non si rifiuta né
+  la copertura né l'assenza di relazione. Con `r nrow(comune)` mesi di
+  rendimenti così variabili i test hanno poca potenza.
+
+## Perché l'R² è così basso
+
+L'$R^2$ è circa l'1%. Non è un difetto del modello: i rendimenti mensili sono
+dominati da notizie di ogni tipo, e l'inflazione è una sola di esse. L'$R^2$
+basso non invalida l'inferenza sui coefficienti, che è quella che ci interessa.
 
 # Una relazione instabile
 
-Il risultato su tutto il campione nasconde una sorpresa. Stimiamo il modello su
-tre periodi, con l'inflazione attesa del modello AR(3).
+## Sottocampioni
 
-```{r sottocampioni}
+```{r mostra-sotto, echo = FALSE}
+tab(tab_sotto |>
+      transmute(Campione,
+                `beta (attesa)`    = paste0(f2(beta),  " (", f2(se_beta),  ")"),
+                `gamma (inattesa)` = paste0(f2(gamma), " (", f2(se_gamma), ")"),
+                `p: gamma = 0` = fp(p_gamma), N),
+    caption = "Inflazione attesa: AR(3) ricorsivo.")
 ```
 
-- **1953-1999:** $\gamma$ è fortemente negativo e significativo: ogni 0,1
-  punti percentuali di inflazione mensile inattesa si associano a un rendimento
-  del mese più basso di circa `r f2(abs(tab_sotto$gamma[1]) / 10)` punti.
-- **2000-2020:** $\gamma$ diventa **positivo** (non significativo).
-- **Dal 2021:** le stime sono troppo imprecise per concludere qualcosa
-  (`r tab_sotto$N[3]` mesi).
+- **1953-1999:** $\gamma$ è fortemente negativo e significativo: ogni 0,1 punti
+  di inflazione mensile inattesa si associano a un rendimento del mese più
+  basso di circa `r f2(abs(tab_sotto$gamma[1]) / 10)` punti.
+- **2000-2020:** $\gamma$ diventa positivo, ma non è significativo.
+- **Dal 2021:** `r tab_sotto$N[3]` mesi sono troppo pochi per concludere.
 
-## Test formale
+## Rottura con data nota: il test di Chow con variabili dummy
 
-Per verificare la rottura del 2000 si aggiunge una variabile dummy
-$D_t = 1$ dal gennaio 2000 e la si interagisce con tutti i regressori. Il
-coefficiente dell'interazione con l'inflazione inattesa
-$UI_t = \pi_t - E_{t-1}[\pi_t]$ misura di quanto è cambiato $\gamma$.
+Si aggiunge una dummy $D_t = 1$ dal gennaio 2000 e la si interagisce con tutti
+i regressori:
 
 $$
-R_t = \alpha + \beta \, E_{t-1}[\pi_t] + \gamma \, UI_t
-      + D_t \big(\alpha' + \beta' \, E_{t-1}[\pi_t] + \gamma' \, UI_t\big) + \varepsilon_t
+R_t = \alpha + \beta\,EI_t + \gamma\,UI_t + D_t\,(\alpha' + \beta'\,EI_t + \gamma'\,UI_t) + \varepsilon_t .
 $$
 
-```{r test-rottura}
+Il test F su $\alpha' = \beta' = \gamma' = 0$ è il **test di Chow (1960)**;
+il test t su $\gamma'$ misura di quanto è cambiato $\gamma$.
+
+```{r mostra-rottura, echo = FALSE}
+tab(data.frame(
+  Coefficiente = c("gamma fino al 1999", "variazione di gamma dal 2000"),
+  Stima = f2(ct_rottura[c("inattesa", "inattesa:dopo2000"), 1]),
+  `Errore std. HAC` = f2(ct_rottura[c("inattesa", "inattesa:dopo2000"), 2]),
+  p = fp(ct_rottura[c("inattesa", "inattesa:dopo2000"), 4]),
+  check.names = FALSE))
 ```
 
-L'aumento di $\gamma$ dal 2000 è di `r f2(ct_rottura["inattesa:dopo2000", 1])`
-ed è significativo (p = `r fp(ct_rottura["inattesa:dopo2000", 4])`).
-Attenzione: la data del 2000 viene dalla letteratura e dal grafico che segue.
-Scegliere la data guardando i dati e poi testarla con un test standard ne
-gonfia la significatività. Il test di Andrews (1993), che cerca la data di
-rottura senza fissarla prima, è nell'esercizio 6.
+**Distorsione da pre-test.** La data del 2000 viene dalla letteratura e dal
+grafico delle finestre mobili. Scegliere la data *guardando i dati* e poi
+testarla come se fosse stata fissata prima gonfia la significatività: si
+troverà quasi sempre una "rottura". Serve un test che tenga conto della
+ricerca della data.
+
+## Rottura con data ignota: il test di Andrews
+
+Il test **sup-F di Andrews (1993)** calcola il test F di Chow per ogni data
+candidata nel 70% centrale del campione (si esclude il 15% a ciascun estremo,
+dove ci sono troppo pochi dati) e prende il **massimo**. Il massimo di tante
+statistiche F non ha una distribuzione F: i valori critici sono più alti e
+vengono da Andrews (1993).
+
+```{r mostra-andrews-codice, ref.label = "andrews", eval = FALSE}
+```
+
+```{r mostra-andrews, echo = FALSE}
+p_andrews
+```
+
+Il massimo è `r f1(test_andrews$statistic)` a `r mese_it(data_rottura)`, ben
+sopra il valore critico al 5% (`r f1(critico_andrews)`): la stabilità è
+rifiutata (p `r ifelse(test_andrews$p.value < 0.001, "< 0,001", paste("=", f3(test_andrews$p.value)))`).
+La data stimata è diversa dal 2000 perché il test verifica **tutti** i
+coefficienti, intercetta compresa: la crisi del 1973-74 cambia soprattutto il
+rendimento medio. La statistica F però resta alta per decenni: una sola data
+di rottura è una semplificazione.
 
 ## Stime su finestre mobili
 
-```{r fig-rolling, echo = FALSE}
+```{r mostra-rolling, echo = FALSE}
+p_rolling
 ```
 
-La stima su finestre di 10 anni mostra un $\gamma$ negativo per tutta la
-seconda metà del Novecento, che si avvicina a zero intorno al 2000 e poi
-diventa positivo.
+La stima di $\gamma$ su finestre di 10 anni è negativa per tutta la seconda
+metà del Novecento (minimo `r f1(min(rolling$gamma))` nella finestra che
+termina nel `r format(rolling$date[which.min(rolling$gamma)], "%Y")`), si
+avvicina a zero intorno al 2000 e poi diventa positiva. Tre cautele:
 
-**Perché?** Boons, Duarte, de Roon e Szymanowska (2020) mostrano che il segno
-dipende da che cosa l'inflazione segnala sulla crescita reale futura:
+1. due stime consecutive condividono 119 mesi su 120, quindi sono fortemente
+   correlate: le oscillazioni brevi non vanno interpretate;
+2. le bande sono intervalli **puntuali**: non dicono con quale probabilità
+   l'intera curva sta nelle bande;
+3. la lunghezza della finestra è un compromesso: finestre corte seguono meglio
+   i cambiamenti, ma con stime più rumorose.
+
+È un grafico **descrittivo**; i test formali sono quelli di Chow e di Andrews.
+
+## Perché il segno cambia
+
+Boons, Duarte, de Roon e Szymanowska (2020) mostrano che il prezzo del rischio
+d'inflazione cambia segno nei primi anni Duemila, perché cambia ciò che
+l'inflazione segnala sulla crescita reale:
 
 - per gran parte del Novecento un'inflazione più alta annunciava una crescita
   più bassa (si pensi agli shock petroliferi degli anni Settanta): era una
@@ -296,96 +666,247 @@ dipende da che cosa l'inflazione segnala sulla crescita reale futura:
 - nei primi anni Duemila il legame si è invertito: un'inflazione più alta
   accompagnava una crescita più forte, quindi era una **buona notizia**.
 
-Cieslak e Pflueger (2023) parlano di inflazione "buona", spinta dalla domanda,
-e "cattiva", spinta da shock di offerta. Nel 2021-22 gli shock di offerta
+Cieslak e Pflueger (2023) collegano la distinzione alla causa: inflazione
+"buona", spinta dalla domanda, e "cattiva", spinta da shock di offerta. Lo
+stesso cambiamento spiega un altro fatto noto: dai primi anni Duemila azioni e
+titoli di Stato USA si muovono in direzioni opposte, mentre prima si muovevano
+insieme (Campbell, Pflueger e Viceira, 2020). Nel 2021-22 gli shock di offerta
 (energia, catene di fornitura) hanno avuto un ruolo importante.
 
-# Perché il segno negativo? L'ipotesi proxy
+# Una variabile omessa: l'ipotesi proxy
 
-Fama (1981) propone una spiegazione: la relazione negativa è **spuria**.
-L'inflazione alta si accompagna a una crescita reale futura più bassa, e sono
-le prospettive di crescita a muovere i prezzi delle azioni. In termini
-econometrici è un problema di **variabile omessa**: se la crescita futura
-$g_{t,t+12}$ influenza i rendimenti ed è correlata con l'inflazione, la sua
-omissione distorce $\beta$ e $\gamma$.
+## La formula della variabile omessa
 
-Aggiungiamo al modello la crescita della produzione industriale nei 12 mesi
-successivi.
+Supponiamo che il modello "lungo" includa la crescita reale futura $g_t$:
 
-```{r proxy}
+$$
+R_t = \alpha + \beta\,EI_t + \gamma\,UI_t + \delta\, g_t + \varepsilon_t ,
+$$
+
+e che si stimi il modello "corto" senza $g_t$. Se si scrive la regressione
+ausiliaria $g_t = c + \theta_\beta\,EI_t + \theta_\gamma\,UI_t + e_t$, il
+coefficiente del modello corto è
+
+$$
+\beta_{\text{corto}} = \beta_{\text{lungo}} + \delta\,\theta_\beta .
+$$
+
+Con $\delta > 0$ (le azioni salgono con la crescita) e $\theta_\beta < 0$
+(inflazione alta, crescita bassa) la distorsione è **negativa**. Con le stime
+OLS sullo stesso campione l'identità vale esattamente.
+
+## I risultati
+
+Misuriamo la crescita con la variazione della produzione industriale nei 12
+mesi successivi.
+
+```{r mostra-proxy, echo = FALSE}
+tab(tab_proxy, caption = "Errori standard di Newey-West tra parentesi.")
 ```
 
-- Il coefficiente della crescita futura è positivo e molto significativo.
-- Il coefficiente dell'inflazione attesa passa da
-  `r f2(coef(m_base)["attesa"])` a `r f2(coef(m_proxy)["attesa"])`, cioè
-  praticamente a zero.
-- Quello dell'inflazione inattesa si riduce meno, da
-  `r f2(coef(m_base)["inattesa"])` a `r f2(coef(m_proxy)["inattesa"])`.
+```{r mostra-ovb, echo = FALSE}
+tab(tab_ovb |> mutate(across(-Coefficiente, f2)),
+    caption = sprintf("delta = %s. La differenza tra modello corto e lungo coincide con delta x theta.",
+                      f2(delta)))
+```
 
-Gran parte della relazione negativa con l'inflazione attesa dipende quindi da
-ciò che l'inflazione dice sulla crescita futura. Va notato che la crescita
-futura non è nota al momento dell'investimento: questa regressione aiuta a
-**spiegare** la relazione, non a costruire una strategia di investimento.
+- La crescita futura ha un coefficiente positivo e molto significativo.
+- La regressione ausiliaria conferma che l'inflazione attesa anticipa una
+  crescita più bassa ($\theta_\beta$ = `r f2(tab_ovb$theta[1])`).
+- Controllando per la crescita, $\beta$ passa da
+  `r f2(coef(m_base)["attesa"])` a `r f2(coef(m_proxy)["attesa"])`: quasi tutta
+  la relazione negativa con l'inflazione attesa è spiegata dalla variabile
+  omessa. $\gamma$ cambia meno, da `r f2(coef(m_base)["inattesa"])` a
+  `r f2(coef(m_proxy)["inattesa"])`.
 
-# Settori e la prova del 2021-22
+**Attenzione:** la crescita *futura* non è nota quando si investe. Questa
+regressione serve a **spiegare** la relazione, non a costruire una strategia.
+
+# L'orizzonte temporale
+
+Ripetiamo la stima su orizzonti più lunghi, come Boudoukh e Richardson (1993):
+il rendimento nominale cumulato su $h$ mesi si regredisce sull'inflazione
+cumulata sugli stessi mesi. Una **pendenza pari a 1** indica protezione
+completa.
+
+```{r mostra-orizzonte-codice, ref.label = "orizzonte", eval = FALSE}
+```
+
+```{r mostra-orizzonte, echo = FALSE}
+tab(tab_orizzonte |>
+      transmute(`Orizzonte (mesi)`,
+                Pendenza = paste0(f2(Pendenza), " (", f2(se), ")"),
+                `t (pendenza = 1)` = f2(`t (pendenza = 1)`),
+                `Periodi indipendenti`),
+    caption = "Finestre sovrapposte; errori di Newey-West con almeno 1,5 h ritardi.")
+```
+
+- Allungando l'orizzonte la pendenza si avvicina a zero, ma nel campione
+  1953-2026 resta negativa e lontana da 1.
+- Boudoukh e Richardson trovano pendenze positive a cinque anni usando due
+  secoli di dati: il risultato dipende dal campione. Nell'esercizio 7 la
+  pendenza a 60 mesi è negativa nel 1953-1989 e positiva dal 1990.
+- Con finestre di 60 mesi su 74 anni ci sono solo
+  `r tab_orizzonte$"Periodi indipendenti"[4]` periodi indipendenti: le stime a
+  orizzonte lungo sono molto imprecise, anche con errori standard corretti per
+  la sovrapposizione.
+
+# Settori e verifica fuori campione
 
 Il mercato nel suo insieme non protegge dall'inflazione, ma alcuni settori
 potrebbero farlo. Stimiamo $\gamma$ per ciascuno dei 12 settori di Ken French
 **fino al 2020**, poi guardiamo i rendimenti reali del **2021-22**. È una
 verifica fuori campione: le stime usano solo dati precedenti all'episodio.
 
-```{r industrie}
+```{r mostra-industrie, echo = FALSE}
+tab(tab_ind |>
+      transmute(Settore,
+                `gamma 1953-2020` = f2(gamma),
+                `Errore std. HAC` = f2(se),
+                `Rendimento reale 2021-22 (%)` = f1(reale_2021_22)),
+    caption = sprintf("Inflazione cumulata 2021-22: %s%%. Mercato: %s%% in termini reali.",
+                      f1(infl_cum), f1(mercato_2021_22)))
 ```
 
-Nel 2021-22 l'inflazione cumulata è stata del `r f1(infl_cum)`% e il mercato
-nel suo insieme ha perso il `r f1(abs(mercato_2021_22))`% in termini reali.
-
-```{r tab-industrie, echo = FALSE}
-tab_ind |>
-  transmute(Settore,
-            `gamma 1953-2020` = f2(gamma),
-            `Errore std. HAC` = f2(se),
-            `Rendimento reale 2021-22 (%)` = f1(reale_2021_22))
+```{r mostra-fig-industrie, echo = FALSE}
+p_ind
 ```
 
-```{r fig-industrie, echo = FALSE}
-```
+**Pearson o Spearman?** La correlazione di **Pearson** misura la relazione
+lineare ed è molto sensibile ai valori estremi; quella di **Spearman** usa i
+ranghi ed è robusta.
 
-- **L'energia** è l'unico settore con $\gamma$ positivo nel passato
+| Correlazione tra gamma 1953-2020 e rendimento 2021-22 | Valore | p-value |
+|---|---|---|
+| Pearson | `r f2(cor_ind[["pearson"]])` | `r fp(p_cor[["pearson"]])` |
+| Spearman | `r f2(cor_ind[["spearman"]])` | `r fp(p_cor[["spearman"]])` |
+| Spearman senza l'energia | `r f2(cor_ind[["spearman_senza_energia"]])` | `r fp(p_cor[["spearman_senza_energia"]])` |
+
+- L'**energia** è l'unico settore con $\gamma$ positivo nel passato
   (`r f2(tab_ind$gamma[tab_ind$codice == "Enrgy"])`, non significativo) ed è
   stato di gran lunga il migliore nel 2021-22
   (`r f1(tab_ind$reale_2021_22[tab_ind$codice == "Enrgy"])`% reale).
-- La correlazione tra $\gamma$ storico e rendimento 2021-22 è alta se misurata
-  con Pearson (`r f2(cor_ind[["pearson"]])`), ma con Spearman, che usa i ranghi,
-  è solo `r f2(cor_ind[["spearman"]])`. Senza l'energia, Spearman scende a
-  `r f2(cor_ind[["spearman_senza_energia"]])`.
-- Lezione di metodo: **un'osservazione estrema** può costruire da sola una
-  correlazione. Fuori dall'energia, la sensibilità storica all'inflazione non
-  ha detto nulla su chi avrebbe retto meglio nel 2021-22.
+- La correlazione di Pearson è alta e "significativa" solo grazie all'energia:
+  è un'**osservazione influente**, che da sola costruisce la relazione. Con
+  Spearman la correlazione è debole e non significativa; senza l'energia
+  sparisce.
+- Fuori dall'energia, la sensibilità storica all'inflazione non ha detto nulla
+  su chi avrebbe retto meglio. Un solo episodio con 12 settori è un caso
+  interessante, non una prova.
 
-# Cosa portare a casa {-}
+# Che cosa protegge davvero dall'inflazione?
+
+I nostri dati riguardano il mercato azionario; la letteratura offre un quadro
+più ampio.
+
+- **Titoli indicizzati.** TIPS, BTP€i (indicizzati all'inflazione dell'area
+  euro) e BTP Italia (all'inflazione italiana) proteggono per costruzione, a
+  meno del rischio di credito e di liquidità.
+- **Materie prime.** Gorton e Rouwenhorst (2006) trovano che i future sulle
+  materie prime sono correlati positivamente con l'inflazione attesa e
+  inattesa. Neville, Draaisma, Funnell, Harvey e Van Hemert (2021) studiano i
+  periodi di inflazione USA in forte aumento: le materie prime hanno reso in
+  media circa il 14% reale annuo, un portafoglio 60% azioni e 40% obbligazioni
+  circa il −6%.
+- **Il settore energetico**, come abbiamo visto, ma con stime imprecise.
+- **Area euro.** Sui dati europei dal 2001 il rendimento azionario reale a 12
+  mesi si riduce di `r f2(abs(euro$eu[2, 1]))` punti per ogni punto di
+  inflazione (p = `r fp(euro$eu[2, 4])`); negli USA, nello stesso periodo, la
+  stima è vicina a zero (esercizio 5).
+- **Il premio per il rischio d'inflazione.** Chi porta rischio d'inflazione
+  chiede un compenso, la cui dimensione varia nel tempo e non è ancora chiara
+  (Bekaert e Wang, 2010).
+
+# Riepilogo {-}
 
 1. Su oltre settant'anni di dati USA le azioni **non** hanno protetto
-   dall'inflazione: i coefficienti stimati sono negativi e la copertura
-   completa è rifiutata.
-2. L'inflazione attesa non si osserva: misure diverse (tassi, modelli,
-   sondaggi) danno risultati diversi. La scelta della misura è parte del
-   modello.
-3. La relazione **cambia segno nel tempo**. Conta che cosa l'inflazione segnala
-   sull'economia reale: inflazione "cattiva" da offerta o "buona" da domanda.
-4. Il segno negativo dipende in buona parte da una **variabile omessa**, la
+   dall'inflazione: la copertura completa è rifiutata. Il segno negativo
+   delle stime è però significativo solo in alcuni periodi.
+2. L'inflazione attesa non si osserva: tassi, modelli e sondaggi sono misure
+   **rumorose** della stessa variabile, e l'errore di misura distorce entrambi i
+   coefficienti.
+3. Con le serie storiche servono errori standard **robusti** (Newey-West) e test
+   **congiunti** (Wald).
+4. La relazione **cambia segno nel tempo**: il test di Andrews rifiuta la
+   stabilità, e conta che cosa l'inflazione segnala sull'economia reale.
+5. Il segno negativo dipende in buona parte da una **variabile omessa**, la
    crescita reale futura (Fama, 1981).
-5. Una stima storica va sempre messa alla prova **fuori campione**, e una
-   correlazione va controllata contro le osservazioni estreme.
+6. Le stime storiche vanno messe alla prova **fuori campione**, e le
+   correlazioni controllate contro le osservazioni influenti.
+
+# Domande di autoverifica {-}
+
+<details><summary><b>Domanda 1.</b> Un T-bill a un mese protegge dall'inflazione attesa? E da quella inattesa?</summary>
+Dall'inflazione attesa sì: il tasso viene fissato all'inizio del mese
+incorporando le aspettative, quindi $\beta = 1$. Da quella inattesa no: il
+rendimento è già fissato quando arriva la sorpresa, quindi $\gamma = 0$.
+</details>
+
+<details><summary><b>Domanda 2.</b> Nel modello di Gordon, perché un aumento dell'inflazione non cambia il prezzo reale?</summary>
+Perché il tasso di sconto e la crescita dei dividendi salgono entrambi di $\pi$:
+la differenza $k - g$ resta $k_r - g_r$. Con l'illusione monetaria di Modigliani
+e Cohn sale solo il tasso di sconto, e il prezzo scende.
+</details>
+
+<details><summary><b>Domanda 3.</b> Perché con aspettative razionali l'inflazione attesa e quella inattesa sono incorrelate?</summary>
+Perché l'errore di previsione razionale è incorrelato con tutta l'informazione
+disponibile quando si forma la previsione, e la previsione stessa fa parte di
+quell'informazione.
+</details>
+
+<details><summary><b>Domanda 4.</b> Se l'inflazione attesa è misurata con errore, quale coefficiente è distorto?</summary>
+Entrambi. L'errore entra con segno opposto nella componente attesa e in quella
+inattesa misurate, e l'errore composito $(\gamma - \beta)v_t$ è correlato con
+tutte e due. La distorsione sparisce solo se $\beta = \gamma$.
+</details>
+
+<details><summary><b>Domanda 5.</b> Perché gli errori standard OLS classici non vanno bene in questa regressione?</summary>
+Perché la varianza dei rendimenti cambia nel tempo e i residui possono essere
+autocorrelati. Le stime dei coefficienti restano consistenti, ma gli errori
+standard classici sono troppo piccoli (nella tabella del § 6.2 fino a un quarto in meno).
+</details>
+
+<details><summary><b>Domanda 6.</b> Su tutto il campione possiamo dire che le azioni perdono valore con l'inflazione?</summary>
+No. Rifiutiamo che i coefficienti valgano 1 (niente protezione), ma non che
+valgano 0: le statistiche t rispetto a zero sono intorno a −1,3. Il segno
+negativo è significativo solo in alcuni sottoperiodi.
+</details>
+
+<details><summary><b>Domanda 7.</b> Perché non si può scegliere la data di rottura guardando il grafico e poi fare un test di Chow?</summary>
+Perché si sceglierebbe proprio la data in cui la differenza sembra massima, e
+il test standard ignorerebbe questa ricerca: la significatività risulterebbe
+gonfiata (distorsione da pre-test). Il test di Andrews prende il massimo su
+tutte le date e usa valori critici corretti.
+</details>
+
+<details><summary><b>Domanda 8.</b> Che cosa dice la formula della variabile omessa nel caso dell'ipotesi proxy?</summary>
+Che il coefficiente stimato senza la crescita futura è quello "vero" più
+$\delta\,\theta$: l'effetto della crescita sui rendimenti ($\delta > 0$) per
+la relazione tra inflazione e crescita ($\theta < 0$). Il prodotto è negativo,
+quindi la relazione negativa è in parte spuria.
+</details>
+
+<details><summary><b>Domanda 9.</b> Perché la correlazione di Pearson tra settori è 0,78 ma quella di Spearman solo 0,21?</summary>
+Perché Pearson pesa le distanze e l'energia è lontanissima dagli altri
+settori in entrambe le dimensioni: da sola crea la relazione. Spearman usa i
+ranghi, e i ranghi degli altri 11 settori non mostrano relazione.
+</details>
+
+<details><summary><b>Domanda 10.</b> Perché le regressioni a orizzonti lunghi sono poco informative nel nostro campione?</summary>
+Perché finestre di 60 mesi su 74 anni lasciano solo 13 periodi indipendenti:
+le osservazioni sovrapposte non aggiungono informazione nuova, e gli errori
+standard (corretti per la sovrapposizione) sono ampi.
+</details>
 
 # Esercizi {-}
 
 Le soluzioni sono in `R/03_soluzioni_esercizi.R`.
 
-1. **Replica storica.** Stimate il modello con il T-bill sul campione
-   originale di Fama e Schwert (1953-1971). Trovate gli stessi segni?
-2. **Ordine del modello AR.** Ripetete la stima principale con previsioni
-   AR(1), AR(6) e AR(12). Quanto sono sensibili $\beta$ e $\gamma$?
+1. **Replica storica.** Stimate il modello con il T-bill sul campione originale
+   di Fama e Schwert (1953-1971). Trovate gli stessi segni? Quale coefficiente è
+   significativo?
+2. **Ordine del modello AR.** Ripetete la stima principale con previsioni AR(1),
+   AR(6) e AR(12). Quanto sono sensibili $\beta$ e $\gamma$?
 3. **Inflazione di fondo.** Sostituite il CPI con il CPI al netto di alimentari
    ed energia (`cpi_core`, dal 1957). La relazione cambia? Perché ci si può
    aspettare che cambi?
@@ -396,10 +917,41 @@ Le soluzioni sono in `R/03_soluzioni_esercizi.R`.
 5. **Area euro.** Con i fattori europei di Ken French (in dollari), il cambio
    dollaro/euro e l'HICP dell'area euro, stimate la relazione tra rendimenti
    azionari in euro e inflazione su orizzonti di 12 mesi dal 2000. Perché
-   servono errori standard HAC con un ritardo di almeno 12 mesi?
-6. **Rottura con data ignota.** Usate `strucchange::Fstats()` e `sctest()` per
-   il test sup-F di Andrews (1993) sul modello principale. In che data cade la
-   rottura stimata? Perché può differire dal 2000?
+   servono errori standard HAC con almeno 12 ritardi?
+6. **Errore di misura.** Ripetete l'esperimento Monte Carlo del § 5.3 con
+   $\beta = \gamma = -1$ (funzione `simula_em()`). Che cosa succede alla
+   distorsione? Perché?
+7. **Orizzonti lunghi.** Stimate la pendenza a 60 mesi separatamente per il
+   1953-1989 e dal 1990. Il risultato è stabile? Quanti periodi indipendenti
+   avete in ciascun sottocampione?
+
+# Glossario {-}
+
+- **Aspettative razionali:** previsioni che usano tutta l'informazione
+  disponibile e non sbagliano in modo sistematico.
+- **Breakeven inflation:** differenza tra il rendimento di un titolo nominale e
+  quello di un titolo indicizzato con la stessa scadenza.
+- **Distorsione da pre-test:** significatività gonfiata quando un'ipotesi viene
+  scelta guardando gli stessi dati su cui la si verifica.
+- **Errore di misura:** differenza tra la variabile osservata e quella vera; in
+  un regressore distorce le stime OLS.
+- **Errori standard HAC:** errori standard robusti a eteroschedasticità e
+  autocorrelazione (Heteroskedasticity and Autocorrelation Consistent).
+- **Inflazione inattesa:** differenza tra inflazione realizzata e attesa; con
+  aspettative razionali è imprevedibile.
+- **Ipotesi di Fisher:** il tasso nominale incorpora uno a uno l'inflazione
+  attesa; quello reale non ne dipende.
+- **Osservazione influente:** un'osservazione che da sola cambia molto una
+  stima o una correlazione.
+- **Previsione pseudo fuori campione:** previsione fatta stimando il modello
+  solo con i dati disponibili prima del periodo da prevedere.
+- **RMSE:** radice dell'errore quadratico medio di previsione.
+- **Test di Chow:** test F di uguaglianza dei coefficienti prima e dopo una
+  data nota.
+- **Test sup-F di Andrews:** massimo dei test di Chow su tutte le date candidate,
+  con valori critici corretti.
+- **Variabile omessa:** variabile che influenza la dipendente ed è correlata con
+  un regressore; se esclusa, ne distorce il coefficiente.
 
 # Riferimenti {-}
 
@@ -407,23 +959,45 @@ Le soluzioni sono in `R/03_soluzioni_esercizi.R`.
 
 - Bodie, Z. (1976). Common stocks as a hedge against inflation. *Journal of
   Finance*, 31(2), 459-470.
+- Boudoukh, J., & Richardson, M. (1993). Stock returns and inflation: A
+  long-horizon perspective. *American Economic Review*, 83(5), 1346-1355.
 - Fama, E. F. (1975). Short-term interest rates as predictors of inflation.
   *American Economic Review*, 65(3), 269-282.
 - Fama, E. F. (1981). Stock returns, real activity, inflation, and money.
   *American Economic Review*, 71(4), 545-565.
 - Fama, E. F., & Schwert, G. W. (1977). Asset returns and inflation. *Journal
   of Financial Economics*, 5(2), 115-146.
+- Feldstein, M. (1980). Inflation and the stock market. *American Economic
+  Review*, 70(5), 839-847.
 - Fisher, I. (1930). *The Theory of Interest*. Macmillan.
+- Geske, R., & Roll, R. (1983). The fiscal and monetary linkage between stock
+  returns and inflation. *Journal of Finance*, 38(1), 1-33.
+- Modigliani, F., & Cohn, R. A. (1979). Inflation, rational valuation and the
+  market. *Financial Analysts Journal*, 35(2), 24-44.
 - Nelson, C. R. (1976). Inflation and rates of return on common stocks.
   *Journal of Finance*, 31(2), 471-483.
 
 **Sviluppi recenti**
 
+- Bekaert, G., & Wang, X. (2010). Inflation risk and the inflation risk
+  premium. *Economic Policy*, 25(64), 755-806.
+- Berg, F., Kölbel, J. F., Pavlova, A., & Rigobon, R. (2022, rev. 2024). ESG
+  confusion and stock returns: Tackling the problem of noise. NBER Working
+  Paper 30562.
 - Boons, M., Duarte, F., de Roon, F., & Szymanowska, M. (2020). Time-varying
   inflation risk and stock returns. *Journal of Financial Economics*, 136(2),
   444-470.
+- Campbell, J. Y., Pflueger, C., & Viceira, L. M. (2020). Macroeconomic drivers
+  of bond and equity risks. *Journal of Political Economy*, 128(8), 3148-3185.
+- Campbell, J. Y., & Vuolteenaho, T. (2004). Inflation illusion and stock
+  prices. *American Economic Review*, 94(2), 19-23.
 - Cieslak, A., & Pflueger, C. (2023). Inflation and asset returns. *Annual
   Review of Financial Economics*, 15, 433-448.
+- Gorton, G., & Rouwenhorst, K. G. (2006). Facts and fantasies about commodity
+  futures. *Financial Analysts Journal*, 62(2), 47-68.
+- Neville, H., Draaisma, T., Funnell, B., Harvey, C. R., & Van Hemert, O.
+  (2021). The best strategies for inflationary times. *Journal of Portfolio
+  Management*, 47(8), 8-37.
 
 **Metodi**
 
@@ -432,15 +1006,26 @@ Le soluzioni sono in `R/03_soluzioni_esercizi.R`.
 - Ang, A., Bekaert, G., & Wei, M. (2007). Do macro variables, asset markets, or
   surveys forecast inflation better? *Journal of Monetary Economics*, 54(4),
   1163-1212.
+- Chow, G. C. (1960). Tests of equality between sets of coefficients in two
+  linear regressions. *Econometrica*, 28(3), 591-605.
 - Mincer, J., & Zarnowitz, V. (1969). The evaluation of economic forecasts. In
   J. Mincer (Ed.), *Economic Forecasts and Expectations*. NBER.
 - Newey, W. K., & West, K. D. (1987). A simple, positive semi-definite,
   heteroskedasticity and autocorrelation consistent covariance matrix.
   *Econometrica*, 55(3), 703-708.
+- Newey, W. K., & West, K. D. (1994). Automatic lag selection in covariance
+  matrix estimation. *Review of Economic Studies*, 61(4), 631-653.
+- Stock, J. H., & Watson, M. W. *Introduction to Econometrics*. Pearson
+  (capitoli sulla regressione con serie storiche e sugli effetti causali
+  dinamici).
+- Wooldridge, J. M. *Introductory Econometrics: A Modern Approach*. Cengage
+  (capitoli 10-12: regressione con serie storiche e autocorrelazione).
 
-**Dati**
+**Dati e software**
 
 - Kenneth R. French Data Library,
   <https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html>.
 - FRED, Federal Reserve Bank of St. Louis, <https://fred.stlouisfed.org>.
 - University of Michigan, Surveys of Consumers (serie `MICH` su FRED).
+- Pacchetti R: `frenchdata`, `quantmod`, `sandwich`, `lmtest`, `car`,
+  `strucchange`, `ggplot2`, `dplyr`.
